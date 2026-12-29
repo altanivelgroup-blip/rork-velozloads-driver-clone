@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { appearanceTokens, parseAppearance, type AppearanceMode } from '@/constants/appearance';
 
-const storageKey = 'velozloads.appearance.v1';
+const storageKey = 'hauldirect.driver.appearance.v1';
 type Value = ReturnType<typeof appearanceTokens> & { mode: AppearanceMode; setMode: (mode: AppearanceMode) => void; storageError: boolean };
 const AppearanceContext = createContext<Value>({ ...appearanceTokens('tactical'), mode: 'tactical', setMode: () => {}, storageError: false });
 export function AppearanceProvider({ children }: { children: React.ReactNode }) {

@@ -5,7 +5,7 @@ import { translate, type AppLanguage } from '@/utils/translation';
 export { translate };
 export type { AppLanguage };
 
-const STORAGE_KEY = 'velozloads.language.v1';
+const STORAGE_KEY = 'hauldirect.driver.language.v1';
 
 
 type LanguageContextValue = {

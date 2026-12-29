@@ -1,10 +1,14 @@
-import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, initializeAuth, type Auth } from 'firebase/auth';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getFirestore, type Firestore } from 'firebase/firestore';
-import { getFunctions, httpsCallable, type Functions } from 'firebase/functions';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
-import { Platform } from 'react-native';
+// Compatibility boundary for untouched cloned screens. The isolated
+// HaulDirect app never mounts those screens/providers. If a legacy module is
+// accidentally imported, it cannot access the previous Firebase project's
+// database, storage, or Cloud Functions.
+import type { FirebaseApp } from 'firebase/app';
+import type { Auth } from 'firebase/auth';
+import type { Firestore } from 'firebase/firestore';
+import type { Functions } from 'firebase/functions';
+import type { FirebaseStorage } from 'firebase/storage';
+import { HAULDIRECT_FIREBASE_CONFIG } from '@/hauldirect/connection';
+import { getHaulDirectApp, getHaulDirectAuth } from '@/hauldirect/firebase-auth';
 
 export type FirebaseCollection =
   | 'drivers'
@@ -27,14 +31,7 @@ export type AuthDriverProfile = {
   trailerCount: number;
 };
 
-export const firebaseConfig = {
-  apiKey: 'AIzaSyBtLMurMcgPjiNs88gS54Dp1mzfco05Jfk',
-  authDomain: 'veloz-os.firebaseapp.com',
-  projectId: 'veloz-os',
-  storageBucket: 'veloz-os.firebasestorage.app',
-  messagingSenderId: '516870994246',
-  appId: '1:516870994246:web:87b4ac2753fa4f5707cd47',
-} as const;
+export const firebaseConfig = HAULDIRECT_FIREBASE_CONFIG;
 
 export type FirebaseDiagnostics = {
   projectId: string;
@@ -43,36 +40,18 @@ export type FirebaseDiagnostics = {
   authDomain: string;
 };
 
-/**
- * Safe development diagnostic: reports ONLY projectId, app name, and
- * environment — never API keys, tokens, passwords, or secrets.
- */
 export function getFirebaseDiagnostics(): FirebaseDiagnostics {
-  const environment =
-    process.env.EXPO_PUBLIC_APP_ENV ??
-    (process.env.NODE_ENV === 'production' ? 'production' : 'development');
   return {
     projectId: firebaseConfig.projectId,
-    appName: getFirebaseApp().name,
-    environment,
+    appName: getHaulDirectApp().name,
+    environment: process.env.EXPO_PUBLIC_APP_ENV ?? 'development',
     authDomain: firebaseConfig.authDomain,
   };
 }
 
-let diagnosticsLogged = false;
-
-/** Log the Firebase project/app/environment once per session (no secrets). */
 export function logFirebaseDiagnostics(): void {
-  if (diagnosticsLogged) return;
-  diagnosticsLogged = true;
-  const d = getFirebaseDiagnostics();
-  console.log(`[firebase] projectId=${d.projectId} app=${d.appName} env=${d.environment}`);
-  if (d.projectId !== 'veloz-os') {
-    console.warn('[firebase] UNEXPECTED projectId — VelozOS requires veloz-os');
-  }
-  if (!firebaseConfig.apiKey || !firebaseConfig.appId) {
-    console.warn('[firebase] Firebase configuration is incomplete');
-  }
+  const { projectId, appName, environment } = getFirebaseDiagnostics();
+  console.log(`[firebase] projectId=${projectId} app=${appName} env=${environment}`);
 }
 
 export const firebaseCollections: FirebaseCollection[] = [
@@ -87,61 +66,15 @@ export const firebaseCollections: FirebaseCollection[] = [
   'emergencyRequests',
 ];
 
-/**
- * Initialize (or reuse) the Firebase app. Safe to call multiple times across
- * fast refresh and route remounts.
- */
-export function getFirebaseApp(): FirebaseApp {
-  if (getApps().length > 0) {
-    return getApp();
-  }
-  return initializeApp(firebaseConfig);
-}
+export function getFirebaseApp(): FirebaseApp { return getHaulDirectApp(); }
+export function getFirebaseAuth(): Auth { return getHaulDirectAuth(); }
 
-let authInstance: Auth | null = null;
-
-export function getFirebaseAuth(): Auth {
-  if (authInstance) return authInstance;
-  const app = getFirebaseApp();
-  if (Platform.OS === 'web') {
-    authInstance = getAuth(app);
-    return authInstance;
-  }
-  try {
-    // Firebase v12 still ships getReactNativePersistence but its typings are unstable.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getReactNativePersistence } = require('firebase/auth') as {
-      getReactNativePersistence?: (storage: typeof AsyncStorage) => unknown;
-    };
-    if (typeof getReactNativePersistence === 'function') {
-      authInstance = initializeAuth(app, {
-        persistence: getReactNativePersistence(AsyncStorage) as never,
-      });
-      return authInstance;
-    }
-  } catch (err) {
-    console.log('[firebase] RN persistence unavailable, using default', err);
-  }
-  try {
-    authInstance = initializeAuth(app);
-  } catch {
-    authInstance = getAuth(app);
-  }
-  return authInstance;
+function isolated(): never {
+  throw new Error('Legacy operational data is disabled during the HaulDirect connection test.');
 }
-
-export function getFirebaseFirestore(): Firestore {
-  return getFirestore(getFirebaseApp());
-}
-
-export function getFirebaseStorage(): FirebaseStorage {
-  return getStorage(getFirebaseApp());
-}
-
-/** Cloud Functions handle, pinned to the region the HQ functions deploy to. */
-export function getFirebaseFunctions(): Functions {
-  return getFunctions(getFirebaseApp(), 'us-central1');
-}
+export function getFirebaseFirestore(): Firestore { return isolated(); }
+export function getFirebaseStorage(): FirebaseStorage { return isolated(); }
+export function getFirebaseFunctions(): Functions { return isolated(); }
 
 export type ProvisionUserRoleInput = {
   role: 'DRIVER' | 'SHIPPER' | 'DEALERSHIP_USER';
@@ -161,37 +94,18 @@ export type ProvisionUserRoleResult = {
   };
 };
 
-/**
- * Calls the HQ `provisionUserRole` callable Cloud Function to stamp the
- * DRIVER role + tenant custom claims onto the current user. Must be invoked
- * while signed in; the caller should then force-refresh the ID token
- * (`getIdToken(true)`) before any Firestore access so the deployed
- * claim-based security rules pass.
- */
-export async function provisionUserRole(
-  input: ProvisionUserRoleInput,
-): Promise<ProvisionUserRoleResult> {
-  const fns = getFirebaseFunctions();
-  const callable = httpsCallable<ProvisionUserRoleInput, ProvisionUserRoleResult>(
-    fns,
-    'provisionUserRole',
-  );
-  const res = await callable(input);
-  return res.data;
+export async function provisionUserRole(_input: ProvisionUserRoleInput): Promise<ProvisionUserRoleResult> {
+  return isolated();
 }
 
-export const app: FirebaseApp = getFirebaseApp();
-logFirebaseDiagnostics();
+// Retained for source compatibility only. This named app cannot point at the
+// original project. New code uses the narrow HaulDirect auth module instead.
+export const app: FirebaseApp = getHaulDirectApp();
 
-/**
- * Architecture notes for future scaling: Auth providers, Firestore collections,
- * Cloud Storage buckets, and Cloud Functions integration points.
- */
 export function getFirebaseArchitectureNotes(): string[] {
   return [
-    'Auth: email/password, future Apple/Google provider linking',
-    'Firestore: driver-scoped operational collections',
-    'Storage: documents, BOL PDFs, inspection and damage photos',
-    'Cloud Functions: AI load matching, emergency coordination, payout webhooks',
+    'Auth: HaulDirect email/password, isolated in-memory session',
+    'Operational data: authorized HaulDirect server endpoints only',
+    'Legacy direct database, uploads and callable functions disabled',
   ];
 }
