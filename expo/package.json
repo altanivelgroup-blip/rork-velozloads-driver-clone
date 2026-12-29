@@ -8,7 +8,8 @@
     "start-web": "expo start --web",
     "start-web-dev": "expo start --web --clear",
     "lint": "expo lint",
-    "test:hauldirect": "node --test scripts/hauldirect-connection.test.mjs scripts/hauldirect-phase3.test.mjs scripts/hauldirect-phase4.test.mjs scripts/hauldirect-phase5.test.mjs"
+    "test:hauldirect": "node --test scripts/hauldirect-connection.test.mjs scripts/hauldirect-phase3.test.mjs scripts/hauldirect-phase4.test.mjs scripts/hauldirect-phase5.test.mjs scripts/hauldirect-phase6.test.mjs",
+    "eas-build-pre-install": "node scripts/verify-hauldirect-pilot-build.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

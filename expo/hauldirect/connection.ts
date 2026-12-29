@@ -161,6 +161,7 @@ export async function verifyDriverProfile(
 // are NEVER accepted by the Phase 3 reader.
 export const APPROVED_PHASE3_PREVIEW_ORIGINS = Object.freeze([
   'https://rork-hauldirect-lfifcbcmd-roberts-projects-13dd17d9.vercel.app',
+  'https://rork-hauldirect-g1u4lndms-roberts-projects-13dd17d9.vercel.app',
   'https://rork-hauldirect-o0982huqq-roberts-projects-13dd17d9.vercel.app',
 ] as const);
 
@@ -236,15 +237,17 @@ export async function readPhase3Assignments(
   const firebase = asObject(config.firebase);
   if (config.mode !== 'live' || !firebase || firebase.projectId !== HAULDIRECT_PROJECT_ID ||
       firebase.authDomain !== HAULDIRECT_FIREBASE_CONFIG.authDomain) throw new ConnectionError('wrong-backend');
+  if(input.signal?.aborted)throw new ConnectionError('backend-offline');
   const body = await requestJson(request, origin, '/api/driver/phase3', input.identity.token, input.signal);
   return decodePhase3Snapshot(body, input.identity);
 }
 
-// Phase 4 exact preview-only deployments (f72a8df and integrated Phase 5 backend 1addbb00, target null).
+// Phase 4 exact preview-only deployments (f72a8df, 1addbb00 and integrated Phase 6 backend 7cd694ce, target null).
 // Metadata verified; real Firebase connectivity remains untested. No production.
 export const APPROVED_PHASE4_PREVIEW_ORIGINS = Object.freeze([
   'https://rork-hauldirect-qy2ig8koi-roberts-projects-13dd17d9.vercel.app',
   'https://rork-hauldirect-fksa9gjax-roberts-projects-13dd17d9.vercel.app',
+  'https://rork-hauldirect-g1u4lndms-roberts-projects-13dd17d9.vercel.app',
 ] as const);
 export const MAX_PHASE4_CLIENT_FILE_BYTES = 1_700_000;
 export const MAX_PHASE4_CLIENT_PDF_BYTES = 3_800_000;
@@ -302,6 +305,7 @@ async function phase4Preflight(input:Phase4Input,request:Requester){
 const PHASE4_ERRORS=new Set(['pilot_disabled','not_assigned','stale','evidence_required','evidence_locked','phase_locked','evidence_held','evidence_unavailable','photo_required','signer_required','invalid_image','image_too_large','document_locked','document_too_large','document_unavailable','invalid_request','pilot_unavailable','pilot_not_connected']);
 async function phase4Request(input:Phase4Input,request:Requester,path:string,init?:RequestInit){
   const origin=await phase4Preflight(input,request),url=origin+path;
+  if(input.signal?.aborted)throw new ConnectionError('backend-offline');
   let response:Response;
   try{
     response=await request(url,{...init,method:init?.method??'GET',redirect:'error',cache:'no-store',credentials:'omit',signal:input.signal,
@@ -360,9 +364,9 @@ export async function downloadPhase4Document(input:Phase4Input,assignment:Phase4
 }
 
 // Phase 5 keeps its own exact preview pin. Do not add production aliases or wildcards.
-// Vercel verified READY, preview target null, HaulDirect backend PR #11 SHA 1addbb00.
+// Vercel verified READY, preview target null, HaulDirect backend PR #12 SHA 7cd694ce.
 export const APPROVED_PHASE5_PREVIEW_ORIGINS:readonly string[]=Object.freeze([
-  'https://rork-hauldirect-fksa9gjax-roberts-projects-13dd17d9.vercel.app',
+  'https://rork-hauldirect-g1u4lndms-roberts-projects-13dd17d9.vercel.app',
 ]);
 export type Phase5Assignment={id:string;driverId:string;driverName:string;reference:string;status:Phase3Status};
 export type Phase5Message={id:string;sender:'driver'|'dispatch';text:string;at:string};
@@ -465,3 +469,14 @@ export function createPhase5Client(approvedOrigins:readonly string[]){
   };
 }
 export const phase5Client=createPhase5Client(APPROVED_PHASE5_PREVIEW_ORIGINS);
+/** Invalid integrated build configuration must be blocked before Firebase sign-in.
+ * Phase 3/4 standalone checkpoints remain available when Phase 5 is unset. */
+export function resolveIntegratedPreview(phase4:string|undefined,phase5:string|undefined):string|null{
+  const next=(phase5??'').trim();
+  if(!next)return null;
+  const evidence=(phase4??'').trim();
+  if(evidence!==next||!APPROVED_PHASE5_PREVIEW_ORIGINS.includes(next)||!APPROVED_PHASE4_PREVIEW_ORIGINS.some(origin=>origin===next))
+    throw new ConnectionError('wrong-backend');
+  return next;
+}
+

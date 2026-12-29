@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "HaulDirect Driver",
-    "slug": "821kg6fgl7ccofkfnkrno",
+    "slug": "hauldirect-driver",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
@@ -22,19 +22,16 @@
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "VelozLoads uses the camera to capture vehicle inspection, VIN, odometer, damage, and proof-of-delivery evidence photos for your active loads.",
-        "NSPhotoLibraryUsageDescription": "VelozLoads needs access to your photo library so you can attach existing inspection, damage, and delivery evidence images to a load.",
+        "NSCameraUsageDescription": "HaulDirect uses the camera to capture designated test shipment pickup and delivery evidence.",
+        "NSPhotoLibraryUsageDescription": "HaulDirect uses shipment evidence images only for authorized test shipments.",
         "NSLocationWhenInUseUsageDescription": "HaulDirect shares your location with your assigned dispatcher only when you explicitly start the foreground test tracking session.",
-        "NSPhotoLibraryAddUsageDescription": "VelozLoads may save shipment evidence, inspection photos, or delivery-related images to your photo library when needed for load documentation.",
-        "UIBackgroundModes": [
-          "fetch",
-          "remote-notification"
-        ],
+        "NSPhotoLibraryAddUsageDescription": "HaulDirect handles test shipment evidence and documents on this device.",
         "LSApplicationQueriesSchemes": [
           "comgooglemaps",
           "waze",
           "google.navigation"
-        ]
+        ],
+        "UIBackgroundModes": []
       }
     },
     "android": {
@@ -59,7 +56,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "VelozLoads uses the camera to scan equipment barcodes and QR codes for pre-trip inspections.",
+          "cameraPermission": "HaulDirect uses the camera to capture test shipment evidence.",
           "recordAudioAndroid": false
         }
       ],
@@ -75,12 +72,13 @@
         }
       ],
       [
-        "expo-notifications",
+        "expo-image-picker",
         {
-          "enableBackgroundRemoteNotifications": true
+          "photosPermission": false,
+          "cameraPermission": "HaulDirect uses the camera to capture test pickup and delivery evidence.",
+          "microphonePermission": false
         }
-      ],
-      "expo-task-manager"
+      ]
     ]
   }
 }

@@ -10,7 +10,7 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { AppearanceText as Text } from '../components/AppearanceText';
 import { ActionButton, Card, Hero, Screen, getUiStyles } from '../components/ui';
 import { getHaulDirectAuth, readHaulDirectIdentity } from './firebase-auth';
-import { ConnectionError, normalizeEmail, verifyDriverProfile, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase } from './connection';
+import { ConnectionError, normalizeEmail, verifyDriverProfile, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
 import AssignmentBoard from './AssignmentBoard';
 import Phase4Board from './Phase4Board';
 import Phase5Board from './Phase5Board';
@@ -20,8 +20,10 @@ const phase3Origin = process.env.EXPO_PUBLIC_HAULDIRECT_PHASE3_API_ORIGIN;
 const phase3Enabled = Boolean(phase3Origin?.trim());
 const phase4Origin = process.env.EXPO_PUBLIC_HAULDIRECT_PHASE4_API_ORIGIN;
 const phase4Enabled = Boolean(phase4Origin?.trim());
-const phase5Origin=process.env.EXPO_PUBLIC_HAULDIRECT_PHASE5_API_ORIGIN?.trim();
-const phase5Enabled=!!phase5Origin&&phase4Enabled&&phase5Origin===phase4Origin?.trim();
+const configuredPhase5Origin=process.env.EXPO_PUBLIC_HAULDIRECT_PHASE5_API_ORIGIN;
+let phase5Origin:string|null=null,phase5ConfigurationInvalid=false;
+try{phase5Origin=resolveIntegratedPreview(phase4Origin,configuredPhase5Origin);}catch{phase5ConfigurationInvalid=true;}
+const phase5Enabled=!!phase5Origin;
 const pilotEnabled = phase3Enabled || phase4Enabled;
 type PilotSnapshot = Phase3Snapshot | Phase4Snapshot;
 
@@ -118,6 +120,7 @@ function ConnectionScreen() {
 
   async function onSignIn() {
     if (running.current) return;
+    if(phase5ConfigurationInvalid){setError({en:'Integrated test preview configuration is invalid. Sign-in is disabled.',es:'La configuración de prueba integrada no es válida. Inicio de sesión deshabilitado.'});return;}
     setError(null);
     setCapture(false);
     if (!normalizeEmail(email) || !password) {
@@ -281,13 +284,14 @@ function ConnectionScreen() {
                   value={password} onChangeText={setPassword} secureTextEntry editable={!busy}
                   style={input} placeholderTextColor={palette.muted} />
                 <ActionButton label={busy ? tr('Signing in…', 'Iniciando sesión…') : tr('Sign in', 'Iniciar sesión')}
-                  tone="blue" disabled={busy} onPress={onSignIn} />
+                  tone="blue" disabled={busy||phase5ConfigurationInvalid} onPress={onSignIn} />
                 <Text style={{ color: palette.muted, marginTop: 12 }}>
                   {tr('Use a dedicated test driver account created by your HaulDirect operator.',
                     'Usa una cuenta de conductor de prueba creada por tu operador de HaulDirect.')}
                 </Text>
               </>
             )}
+            {phase5ConfigurationInvalid && <Text accessibilityRole="alert" style={{color:palette.red,marginTop:12,fontWeight:'800'}}>{tr('Integrated test preview configuration is invalid. Sign-in is disabled.','La configuración de prueba integrada no es válida. Inicio de sesión deshabilitado.')}</Text>}
             {error && <Text accessibilityRole="alert" style={{ color: palette.red, marginTop: 12, fontWeight: '800' }}>{error[language]}</Text>}
             {busy && <ActivityIndicator color={palette.blue} style={{ marginTop: 12 }} />}
           </Card>

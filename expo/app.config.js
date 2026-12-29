@@ -1,10 +1,14 @@
-// The test profile installs alongside the existing Veloz Driver app.
+// HaulDirect clone only. Refuse inherited Veloz/Rork overrides at Expo config
+// evaluation, before any native build configuration or project linking.
 module.exports = ({ config }) => {
-  if (process.env.VELOZ_SIGNATURE_TEST !== '1') return config;
-  return {
-    ...config,
-    name: 'Veloz Signature Test',
-    scheme: 'veloz-signature-test',
-    android: { ...config.android, package: 'com.velozos.driver.signaturecheck' },
-  };
+  if (Object.keys(process.env).some(key => /^(EXPO_PUBLIC_RORK_|VELOZ_)/i.test(key) && process.env[key])) {
+    throw new Error('Legacy runtime environment is incompatible with the HaulDirect pilot.');
+  }
+  if (config.name !== 'HaulDirect Driver' || config.slug !== 'hauldirect-driver' ||
+      config.scheme !== 'hauldirect-driver' ||
+      config.android?.package !== 'com.hauldirect.driver' ||
+      config.ios?.bundleIdentifier !== 'com.hauldirect.driver') {
+    throw new Error('HaulDirect pilot app identity mismatch.');
+  }
+  return config;
 };

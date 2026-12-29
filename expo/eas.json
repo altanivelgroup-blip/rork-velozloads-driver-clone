@@ -4,24 +4,8 @@
     "appVersionSource": "local"
   },
   "build": {
-    "development": {
-      "developmentClient": true,
+    "hauldirect-pilot": {
       "distribution": "internal",
-      "channel": "development",
-      "ios": {
-        "simulator": true
-      },
-      "android": {
-        "buildType": "apk"
-      },
-      "env": {
-        "APP_ENV": "development",
-        "EXPO_PUBLIC_RORK_FUNCTIONS_URL": "https://velozloads-driver-clone-backend.rork.app"
-      }
-    },
-    "preview": {
-      "distribution": "internal",
-      "channel": "preview",
       "ios": {
         "simulator": false
       },
@@ -29,37 +13,8 @@
         "buildType": "apk"
       },
       "env": {
-        "APP_ENV": "preview",
-        "EXPO_PUBLIC_RORK_FUNCTIONS_URL": "https://velozloads-driver-clone-backend.rork.app"
-      }
-    },
-    "production": {
-      "autoIncrement": false,
-      "channel": "production",
-      "ios": {
-        "simulator": false
-      },
-      "android": {
-        "buildType": "app-bundle"
-      },
-      "env": {
-        "APP_ENV": "production",
-        "EXPO_PUBLIC_RORK_FUNCTIONS_URL": "https://velozloads-driver-clone-backend.rork.app"
-      }
-    },
-    "signature-test": {
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      },
-      "env": {
-        "APP_ENV": "preview",
-        "EXPO_PUBLIC_RORK_FUNCTIONS_URL": "https://velozloads-driver-clone-backend.rork.app",
-        "VELOZ_SIGNATURE_TEST": "1"
+        "APP_ENV": "preview"
       }
     }
-  },
-  "submit": {
-    "production": {}
   }
 }
