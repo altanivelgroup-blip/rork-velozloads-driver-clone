@@ -1,0 +1,201 @@
+{
+  "package": "trailer-change",
+  "version": "1.0.0",
+  "description": "Sanitized observability events for the Trailer Change Workflow & Data Architecture. This schema is planning guidance only and does not add runtime telemetry.",
+  "commonFields": {
+    "eventName": "string",
+    "eventVersion": "string",
+    "occurredAt": "ISO-8601 timestamp",
+    "driverIdHash": "string",
+    "sessionIdHash": "string | null",
+    "swapEventIdHash": "string | null",
+    "oldTrailerVinHash": "string | null",
+    "newTrailerVinHash": "string | null",
+    "swapState": "idle | swap_initiated | vin_resolving | unhook_in_progress | unhook_completed | hook_in_progress | verification_required | swap_completed | swap_blocked",
+    "syncStatus": "pending | syncing | failed | synced | not_applicable",
+    "networkState": "online | weak_signal | offline | unknown",
+    "platform": "ios | android | web | unknown",
+    "appVersion": "string",
+    "errorCategory": "string | null"
+  },
+  "events": [
+    {
+      "eventName": "trailer_swap_initiated",
+      "priority": "P0",
+      "fields": {
+        "hasActiveSession": "boolean",
+        "currentTrailerAssigned": "boolean",
+        "sessionActiveDurationMinutes": "number",
+        "previousSwapInSession": "boolean"
+      },
+      "privacyNotes": "Do not include raw VINs or GPS. Report session context only."
+    },
+    {
+      "eventName": "trailer_swap_vin_entered",
+      "priority": "P0",
+      "fields": {
+        "inputMethod": "scan | manual",
+        "vinFormatValid": "boolean",
+        "vinLength": "number",
+        "scanDurationMs": "number | null",
+        "scanAttemptCount": "number"
+      },
+      "privacyNotes": "Do not include the raw VIN value. Report format validity and input method only."
+    },
+    {
+      "eventName": "trailer_swap_vin_resolved",
+      "priority": "P0",
+      "fields": {
+        "vinRecognized": "boolean",
+        "resolvedLocally": "boolean",
+        "resolutionSource": "cache | remote | both | neither",
+        "resolutionDurationMs": "number",
+        "equipmentRecordAgeDays": "number | null"
+      },
+      "privacyNotes": "Hash VINs; do not include raw VIN, plate, or carrier name in telemetry."
+    },
+    {
+      "eventName": "trailer_swap_mismatch_check_performed",
+      "priority": "P0",
+      "fields": {
+        "checkPerformed": "boolean",
+        "checkOffline": "boolean",
+        "softMismatchDetected": "boolean",
+        "softMismatchFieldCount": "number",
+        "hardMismatchDetected": "boolean",
+        "hardMismatchType": "wrong_carrier | out_of_service | stolen | null",
+        "hardMismatchEscalated": "boolean",
+        "driverAction": "proceed | blocked | abandoned"
+      },
+      "privacyNotes": "Report mismatch type and count, not the specific mismatched values or carrier names."
+    },
+    {
+      "eventName": "trailer_swap_unhook_completed",
+      "priority": "P0",
+      "fields": {
+        "savedLocally": "boolean",
+        "gpsCaptured": "boolean",
+        "gpsAccuracyMeters": "number | null",
+        "doorsLockedConfirmed": "boolean",
+        "landingGearDownConfirmed": "boolean",
+        "durationFromSwapInitiatedSeconds": "number"
+      },
+      "privacyNotes": "Bucket GPS accuracy; do not include raw coordinates."
+    },
+    {
+      "eventName": "trailer_swap_hook_completed",
+      "priority": "P0",
+      "fields": {
+        "savedLocally": "boolean",
+        "gpsCaptured": "boolean",
+        "gpsAccuracyMeters": "number | null",
+        "connectionConfirmed": "boolean",
+        "unhookToHookDistanceMetersBucket": "0-10 | 11-50 | 51-100 | 101+",
+        "durationFromUnhookSeconds": "number"
+      },
+      "privacyNotes": "Bucket distance between unhook and hook GPS. Do not include raw coordinates."
+    },
+    {
+      "eventName": "trailer_swap_verification_evaluated",
+      "priority": "P1",
+      "fields": {
+        "verificationPassed": "boolean",
+        "failureReason": "sync_conflict | assignment_changed | session_not_active | offline_no_verification | null",
+        "remoteAssignmentMatches": "boolean | null",
+        "checksPerformed": "string[]"
+      },
+      "privacyNotes": "Report verification outcome and failure category only."
+    },
+    {
+      "eventName": "trailer_swap_completed",
+      "priority": "P0",
+      "fields": {
+        "totalDurationSeconds": "number",
+        "totalEventsCreated": "number",
+        "databaseTransitionsApplied": "boolean",
+        "manifestAuditAppended": "boolean",
+        "notificationsDispatched": "boolean",
+        "notificationRecipients": "string[]",
+        "wasOfflineDuringSwap": "boolean",
+        "softMismatchFlagged": "boolean"
+      },
+      "privacyNotes": "Report aggregate swap metrics; do not include notification payload contents."
+    },
+    {
+      "eventName": "trailer_swap_blocked",
+      "priority": "P0",
+      "fields": {
+        "blockedAtState": "vin_resolving | verification_required",
+        "blockReason": "unrecognized_vin | hard_mismatch_wrong_carrier | hard_mismatch_out_of_service | hard_mismatch_stolen | verification_failed",
+        "escalatedTo": "string[] | null",
+        "driverAlertDisplayed": "boolean",
+        "swapAbandonedAfterBlock": "boolean"
+      },
+      "privacyNotes": "Report block reason category; do not include the full driver alert text or escalated payload."
+    },
+    {
+      "eventName": "trailer_swap_notification_sent",
+      "priority": "P1",
+      "fields": {
+        "recipientType": "fleet_dispatcher | hq_tms | shipper",
+        "deliveryChannel": "in_app | push | webhook | email",
+        "deliverySuccess": "boolean",
+        "deliveryFailureReason": "string | null",
+        "notificationLatencyMs": "number"
+      },
+      "privacyNotes": "Report delivery outcome and latency; do not include notification body or recipient identifiers."
+    },
+    {
+      "eventName": "trailer_swap_sync_status_changed",
+      "priority": "P1",
+      "fields": {
+        "previousSyncStatus": "pending | syncing | failed | synced",
+        "nextSyncStatus": "pending | syncing | failed | synced",
+        "attemptCount": "number",
+        "retryScheduled": "boolean",
+        "lastErrorCategory": "network | timeout | permission | conflict | server_4xx | server_5xx | unknown | null",
+        "eventType": "swap_initiated | unhook_completed | hook_completed | swap_completed | swap_blocked"
+      },
+      "privacyNotes": "Do not log payload contents or server response bodies."
+    },
+    {
+      "eventName": "trailer_swap_conflict_detected",
+      "priority": "P2",
+      "fields": {
+        "conflictType": "assignment_changed_offline | double_claim_new_trailer | old_trailer_status_diverged | soft_mismatch_post_sync",
+        "localSwapState": "swap_completed | swap_blocked | verification_required",
+        "remoteAssignmentTrailerIdHash": "string | null",
+        "resolutionAction": "keep_local_flag_review | block_swap | dispatcher_bypass"
+      },
+      "privacyNotes": "Hash trailer IDs; report conflict type and resolution, not full document diffs."
+    },
+    {
+      "eventName": "trailer_swap_abandoned",
+      "priority": "P2",
+      "fields": {
+        "abandonedAtState": "swap_initiated | vin_resolving | unhook_in_progress | hook_in_progress",
+        "durationInProgressSeconds": "number",
+        "abandonReason": "driver_cancelled | app_backgrounded_timeout | session_ended | unknown"
+      },
+      "privacyNotes": "Report abandonment context; do not include any partial VIN or GPS data."
+    }
+  ],
+  "redactedFields": [
+    "rawVin",
+    "rawPlate",
+    "carrierName",
+    "driverFullName",
+    "driverPhoneNumber",
+    "trailerColor",
+    "trailerLocationDescription",
+    "rawGpsCoordinates",
+    "notificationBody",
+    "notificationRecipientId",
+    "tmsWebhookPayload",
+    "shipperEmailAddress",
+    "fleetManagerContact",
+    "hqSecurityContact",
+    "authToken",
+    "secret"
+  ]
+}

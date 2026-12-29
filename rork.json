@@ -1,0 +1,25 @@
+{
+  "$schema": "https://rork.com/schema/rork.json",
+  "apps": [
+    {
+      "name": "Velozloads Driver",
+      "path": "expo",
+      "framework": "react-native"
+    },
+    {
+      "name": "Velozloads Driver",
+      "path": "ios-velozloads-driver",
+      "framework": "swift"
+    },
+    {
+      "name": "Functions",
+      "path": "functions",
+      "framework": "cloudflare"
+    },
+    {
+      "name": "Velozloads Driver Legal",
+      "path": "web",
+      "framework": "web"
+    }
+  ]
+}

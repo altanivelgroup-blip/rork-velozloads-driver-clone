@@ -1,0 +1,15 @@
+// MERGE ONLY. This is not a complete Firestore ruleset and must not be deployed alone.
+// Live veloz-os rules could not be updated from this project (rules API returned 403).
+// Add these checks to the existing drivers/{driverId} create and update rules.
+// Do not change signup, loads, trips, messaging, SOS, payments, or any other match.
+
+function documentApprovalUnchanged() {
+  return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['documentApproval']);
+}
+
+function documentApprovalAbsent() {
+  return !('documentApproval' in request.resource.data);
+}
+
+// allow create: if <existing create condition> && documentApprovalAbsent();
+// allow update: if <existing update condition> && documentApprovalUnchanged();

@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "Velozloads uses the camera to scan bills of lading, VINs, and shipment evidence.";
+"NSPhotoLibraryAddUsageDescription" = "Velozloads saves captured shipment photos to your library when you choose Save.";

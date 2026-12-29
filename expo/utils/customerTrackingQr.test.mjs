@@ -1,0 +1,2 @@
+import test from "node:test"; import assert from "node:assert/strict"; import {encodeQrMatrix} from "./customerTrackingQr.ts";
+test("customer tracking URL fits QR encoder",()=>{const qr=encodeQrMatrix("https://rork-velozloads-shipper-center.vercel.app/track/"+"a".repeat(28),"M");assert.ok(qr.length>=21 && qr.length<=57);assert.ok(qr.every(row=>row.length===qr.length && row.every(v=>typeof v==="boolean")));});

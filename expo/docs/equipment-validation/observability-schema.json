@@ -1,0 +1,265 @@
+{
+  "package": "equipment-validation",
+  "version": "1.0.0",
+  "description": "Sanitized observability events for the Equipment Validation, Checklist & Security Engine. This schema provides implementation guidance and does not add runtime telemetry.",
+  "commonFields": {
+    "eventName": "string",
+    "eventVersion": "string",
+    "occurredAt": "ISO-8601 timestamp",
+    "driverIdHash": "string",
+    "sessionIdHash": "string | null",
+    "inspectionIdHash": "string | null",
+    "truckVinHash": "string | null",
+    "trailerVinHash": "string | null",
+    "inspectionStatus": "idle | checklist_loaded | in_progress | verification | complete | blocked",
+    "departureUnlocked": "boolean | null",
+    "syncStatus": "pending | syncing | failed | synced | not_applicable",
+    "networkState": "online | weak_signal | offline | unknown",
+    "platform": "ios | android | web | unknown",
+    "appVersion": "string",
+    "errorCategory": "string | null"
+  },
+  "events": [
+    {
+      "eventName": "checklist_loaded",
+      "priority": "P0",
+      "fields": {
+        "checklistIdHash": "string",
+        "totalItems": "number",
+        "safetyItemCount": "number",
+        "securityItemCount": "number",
+        "documentationItemCount": "number",
+        "quadCaptureSlotsRequired": "number",
+        "checklistVersion": "number",
+        "loadedFromCache": "boolean"
+      },
+      "privacyNotes": "Do not include individual item labels or checklist content in telemetry."
+    },
+    {
+      "eventName": "checklist_item_assessed",
+      "priority": "P0",
+      "fields": {
+        "itemCategory": "safety | security | documentation",
+        "itemStatus": "pass | fail",
+        "itemIndexInCategory": "number",
+        "categoryAssessedCount": "number",
+        "categoryRemainingCount": "number",
+        "totalAssessedCount": "number",
+        "gpsAccuracyMeters": "number",
+        "distanceFromAssetFeetBucket": "0-25 | 26-50 | 51-100 | 101-200 | 201+"
+      },
+      "privacyNotes": "Bucket distance; do not include raw GPS coordinates. Do not include item labels. Report category and index only."
+    },
+    {
+      "eventName": "checklist_safety_failure",
+      "priority": "P0",
+      "fields": {
+        "itemCategory": "safety",
+        "equipmentType": "truck | trailer",
+        "outOfServiceTransitioned": "boolean",
+        "repairTicketCreated": "boolean",
+        "driverNoteProvided": "boolean",
+        "departureBlocked": "boolean",
+        "fleetMaintenanceNotified": "boolean",
+        "previousOosIn30Days": "number"
+      },
+      "privacyNotes": "Do not include the driver's note content. Report whether a note was provided, not its text."
+    },
+    {
+      "eventName": "checklist_security_failure",
+      "priority": "P0",
+      "fields": {
+        "itemCategory": "security",
+        "departureBlocked": "boolean",
+        "driverNoteProvided": "boolean"
+      },
+      "privacyNotes": "Do not include item labels or driver note content."
+    },
+    {
+      "eventName": "checklist_submitted",
+      "priority": "P0",
+      "fields": {
+        "totalItems": "number",
+        "itemsPassed": "number",
+        "itemsFailed": "number",
+        "safetyFailures": "number",
+        "securityFailures": "number",
+        "documentationFailures": "number",
+        "durationSeconds": "number",
+        "durationBucketSeconds": "0-60 | 61-180 | 181-600 | 601-1800 | 1801+",
+        "speedRunDetected": "boolean",
+        "speedRunThresholdSeconds": "number",
+        "allPhotosCaptured": "boolean",
+        "photosConfirmed": "number",
+        "photosPending": "number",
+        "submittedOffline": "boolean"
+      },
+      "privacyNotes": "Bucket duration; do not include exact seconds."
+    },
+    {
+      "eventName": "photo_captured",
+      "priority": "P0",
+      "fields": {
+        "photoSlot": "photo_truck_plate | photo_trailer_plate | photo_coupling | photo_cargo_seal",
+        "retakeCount": "number",
+        "gpsAccuracyMeters": "number",
+        "fileSizeBytesBucket": "0-1MB | 1-3MB | 3-5MB | 5MB+",
+        "captureSource": "live_camera",
+        "galleryBlocked": "boolean"
+      },
+      "privacyNotes": "Report photo slot by code name only; do not include file URI or image content. Report file size in buckets."
+    },
+    {
+      "eventName": "gallery_access_blocked",
+      "priority": "P1",
+      "fields": {
+        "photoSlot": "photo_truck_plate | photo_trailer_plate | photo_coupling | photo_cargo_seal | null",
+        "attemptCount": "number",
+        "previousAttemptsThisSession": "number"
+      },
+      "privacyNotes": "Report attempt count; do not include rationale or driver messaging."
+    },
+    {
+      "eventName": "photo_upload_status_changed",
+      "priority": "P1",
+      "fields": {
+        "photoSlot": "photo_truck_plate | photo_trailer_plate | photo_coupling | photo_cargo_seal",
+        "previousStatus": "captured | uploading | synced | failed",
+        "newStatus": "captured | uploading | synced | failed",
+        "retryCount": "number",
+        "uploadDurationMsBucket": "0-5000 | 5001-15000 | 15001-30000 | 30001+",
+        "errorCategory": "network | timeout | permission | server_4xx | server_5xx | unknown | null"
+      },
+      "privacyNotes": "Do not include file URI or server response details."
+    },
+    {
+      "eventName": "speed_run_anomaly_detected",
+      "priority": "P1",
+      "fields": {
+        "checklistSize": "number",
+        "durationSeconds": "number",
+        "thresholdSeconds": "number",
+        "allItemsPassed": "boolean",
+        "previousAnomalies30Days": "number",
+        "complianceFlagged": "boolean",
+        "fleetOpsNotified": "boolean"
+      },
+      "privacyNotes": "Report anomaly counts; do not include driver identity in plaintext."
+    },
+    {
+      "eventName": "distance_violation_detected",
+      "priority": "P1",
+      "fields": {
+        "distanceFeetBucket": "51-100 | 101-200 | 201-500 | 501+",
+        "thresholdFeet": "number",
+        "gpsAccuracyMeters": "number",
+        "persistentViolation": "boolean",
+        "violationDurationSecondsBucket": "0-30 | 31-60 | 61-120 | 121+",
+        "fleetOpsNotified": "boolean"
+      },
+      "privacyNotes": "Bucket distance to nearest threshold boundary. Do not include raw GPS coordinates."
+    },
+    {
+      "eventName": "distance_violation_cleared",
+      "priority": "P2",
+      "fields": {
+        "violationDurationSeconds": "number",
+        "wasPersistent": "boolean",
+        "driverMovedCloser": "boolean"
+      },
+      "privacyNotes": "Report clearance outcome only."
+    },
+    {
+      "eventName": "triple_match_evaluated",
+      "priority": "P0",
+      "fields": {
+        "passed": "boolean",
+        "driverMatch": "boolean",
+        "truckMatch": "boolean",
+        "trailerMatch": "boolean",
+        "mismatchedFields": "string[]",
+        "manifestFound": "boolean",
+        "cachedManifestUsed": "boolean",
+        "departureUnlocked": "boolean"
+      },
+      "privacyNotes": "Do not include manifest content or raw identifiers in telemetry."
+    },
+    {
+      "eventName": "orphaned_asset_detected",
+      "priority": "P1",
+      "fields": {
+        "conflictDetected": "boolean",
+        "equipmentType": "truck | trailer",
+        "currentlyAssignedDriverDifferent": "boolean",
+        "dispatchNotified": "boolean",
+        "conflictingDriverNotified": "boolean",
+        "resolutionStatus": "pending | resolved | escalated | null"
+      },
+      "privacyNotes": "Do not include conflicting driver identifiers in plaintext telemetry."
+    },
+    {
+      "eventName": "inspection_completed",
+      "priority": "P0",
+      "fields": {
+        "departureUnlocked": "boolean",
+        "allPhotosSynced": "boolean",
+        "pendingPhotoCount": "number",
+        "safetyFailures": "number",
+        "securityFailures": "number",
+        "documentationFailures": "number",
+        "equipmentMarkedOos": "boolean",
+        "oosEquipmentCount": "number",
+        "repairTicketsCreated": "number",
+        "speedRunAnomaly": "boolean",
+        "distanceViolation": "boolean",
+        "tripleMatchPassed": "boolean",
+        "orphanedAssetConflict": "boolean",
+        "completedOffline": "boolean",
+        "totalDurationSecondsBucket": "0-300 | 301-900 | 901-1800 | 1801+"
+      },
+      "privacyNotes": "Report aggregate outcomes; do not include individual item responses or driver notes."
+    },
+    {
+      "eventName": "inspection_blocked",
+      "priority": "P0",
+      "fields": {
+        "blockReason": "safety_failure | security_failure | triple_match_failed | orphaned_asset | photos_missing | checklist_incomplete",
+        "blockDetail": "string",
+        "departureUnlocked": "boolean",
+        "driverCanResolve": "boolean",
+        "dispatchActionRequired": "boolean"
+      },
+      "privacyNotes": "Report block category; do not include item-level details in plaintext."
+    },
+    {
+      "eventName": "repair_ticket_created",
+      "priority": "P1",
+      "fields": {
+        "equipmentType": "truck | trailer",
+        "priority": "critical | high | medium | low",
+        "triggeredBy": "safety_failure",
+        "departureBlocked": "boolean",
+        "fleetMaintenanceNotified": "boolean",
+        "oosTransitioned": "boolean"
+      },
+      "privacyNotes": "Do not include driver notes or equipment VIN in plaintext telemetry."
+    }
+  ],
+  "redactedFields": [
+    "rawVin",
+    "rawPlate",
+    "driverFullName",
+    "driverPrivateNote",
+    "rawGpsCoordinates",
+    "itemLabel",
+    "checklistContent",
+    "photoUri",
+    "photoContent",
+    "sealNumber",
+    "manifestContent",
+    "authToken",
+    "secret",
+    "conflictingDriverId",
+    "conflictingDriverName"
+  ]
+}

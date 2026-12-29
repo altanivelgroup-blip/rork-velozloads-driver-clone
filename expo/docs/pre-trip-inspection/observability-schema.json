@@ -1,0 +1,179 @@
+{
+  "package": "pre-trip-inspection",
+  "version": "1.0.0",
+  "description": "Sanitized observability events for the Pre-Trip Inspection Core Data & Rules Architecture. This schema is planning guidance only and does not add runtime telemetry.",
+  "commonFields": {
+    "eventName": "string",
+    "eventVersion": "string",
+    "occurredAt": "ISO-8601 timestamp",
+    "driverIdHash": "string",
+    "sessionIdHash": "string | null",
+    "logIdHash": "string | null",
+    "truckVinHash": "string | null",
+    "trailerVinHash": "string | null",
+    "inspectionStatus": "pending | in_progress | complete | not_applicable",
+    "syncStatus": "pending | syncing | failed | synced | not_applicable",
+    "networkState": "online | weak_signal | offline | unknown",
+    "platform": "ios | android | web | unknown",
+    "appVersion": "string",
+    "errorCategory": "string | null"
+  },
+  "events": [
+    {
+      "eventName": "pre_trip_launch_evaluated",
+      "priority": "P0",
+      "fields": {
+        "timeGatePassed": "boolean",
+        "geofenceGatePassed": "boolean",
+        "requiredItemsGatePassed": "boolean",
+        "allGatesPassed": "boolean",
+        "timeGateFailureReason": "too_early | too_late | shift_not_found | null",
+        "geofenceGateFailureReason": "outside_geofence | poor_accuracy | accuracy_timeout | no_terminal_data | null",
+        "requiredItemsGateFailureReason": "missing_critical_items | offline_no_cache | checklist_not_found | null",
+        "missingCriticalItems": "string[]",
+        "equipmentSessionStatus": "not_started | selecting_equipment | verification_required | active | paused | completed | blocked",
+        "cachedDataAvailable": "boolean"
+      },
+      "privacyNotes": "Do not include raw GPS coordinates or equipment VINs in plaintext. Hash sensitive identifiers."
+    },
+    {
+      "eventName": "pre_trip_log_created",
+      "priority": "P0",
+      "fields": {
+        "logCreatedLocally": "boolean",
+        "truckVinRecognized": "boolean",
+        "trailerVinRecognized": "boolean",
+        "dedupeCheckPassed": "boolean",
+        "dedupeExistingLogFound": "boolean",
+        "requiredItemsConfirmed": "boolean",
+        "requiredItemsWarningCount": "number"
+      },
+      "privacyNotes": "Hash VINs; do not include raw VINs in telemetry."
+    },
+    {
+      "eventName": "pre_trip_inspection_started",
+      "priority": "P0",
+      "fields": {
+        "startSavedLocally": "boolean",
+        "checklistIdHash": "string | null",
+        "gateEvaluationAgeSeconds": "number"
+      },
+      "privacyNotes": "Do not include checklist item responses in telemetry."
+    },
+    {
+      "eventName": "pre_trip_inspection_completed",
+      "priority": "P0",
+      "fields": {
+        "completedSavedLocally": "boolean",
+        "durationMinutesBucket": "0-5 | 6-15 | 16-30 | 31-60 | 61+",
+        "wasPendingSyncAtCompletion": "boolean",
+        "itemsAssessedCount": "number"
+      },
+      "privacyNotes": "Bucket duration to reduce unnecessary precision."
+    },
+    {
+      "eventName": "scan_dedupe_check_performed",
+      "priority": "P0",
+      "fields": {
+        "isDuplicate": "boolean",
+        "vinRecognized": "boolean",
+        "existingLogStatus": "pending | in_progress | complete | null",
+        "redirectAction": "new_log_created | redirected_existing | blocked_unrecognized | blocked_other",
+        "dedupeSource": "local_cache | remote | both",
+        "equipmentType": "truck | trailer"
+      },
+      "privacyNotes": "Do not include raw VIN or equipment labels in telemetry."
+    },
+    {
+      "eventName": "scan_attempt_blocked",
+      "priority": "P0",
+      "fields": {
+        "blockReason": "unrecognized_vin | equipment_not_assigned | session_not_active | gate_failure",
+        "vinFormatValid": "boolean",
+        "equipmentType": "truck | trailer"
+      },
+      "privacyNotes": "Do not include the scanned VIN value in telemetry; report format validity only."
+    },
+    {
+      "eventName": "time_gate_evaluated",
+      "priority": "P0",
+      "fields": {
+        "passed": "boolean",
+        "failureReason": "too_early | too_late | shift_not_found | null",
+        "shiftStartHour": "number",
+        "shiftStartMinute": "number",
+        "deviceHour": "number",
+        "deviceMinute": "number",
+        "minutesFromShiftStart": "number"
+      },
+      "privacyNotes": "Report only hour/minute offsets, not full timestamps."
+    },
+    {
+      "eventName": "geofence_gate_evaluated",
+      "priority": "P0",
+      "fields": {
+        "passed": "boolean",
+        "failureReason": "outside_geofence | poor_accuracy | accuracy_timeout | no_terminal_data | null",
+        "gpsAccuracyMeters": "number",
+        "distanceFromCenterMetersBucket": "0-50 | 51-200 | 201-500 | 501+",
+        "geofenceDataCached": "boolean",
+        "accuracyTimeoutReached": "boolean"
+      },
+      "privacyNotes": "Bucket distance and accuracy; do not include raw coordinates."
+    },
+    {
+      "eventName": "required_items_gate_evaluated",
+      "priority": "P0",
+      "fields": {
+        "passed": "boolean",
+        "failureReason": "missing_critical_items | offline_no_cache | checklist_not_found | null",
+        "criticalItemCount": "number",
+        "criticalMissingCount": "number",
+        "nonCriticalWarningCount": "number",
+        "hazmatRequired": "boolean",
+        "hazmatConfirmed": "boolean",
+        "dataSource": "cache | remote | both | unavailable"
+      },
+      "privacyNotes": "Report item counts by category, not individual item details."
+    },
+    {
+      "eventName": "pre_trip_sync_status_changed",
+      "priority": "P1",
+      "fields": {
+        "previousSyncStatus": "pending | syncing | failed | synced",
+        "nextSyncStatus": "pending | syncing | failed | synced",
+        "attemptCount": "number",
+        "retryScheduled": "boolean",
+        "lastErrorCategory": "network | timeout | permission | conflict | server_4xx | server_5xx | unknown | null",
+        "eventType": "log_created | status_transition | audit_event"
+      },
+      "privacyNotes": "Do not log payload contents or server response bodies."
+    },
+    {
+      "eventName": "pre_trip_conflict_detected",
+      "priority": "P2",
+      "fields": {
+        "conflictType": "duplicate_log_remote | assignment_changed | vin_mismatch | status_diverged",
+        "localStatus": "pending | in_progress | complete",
+        "remoteStatus": "pending | in_progress | complete | null",
+        "resolutionAction": "show_remote | keep_local | block_both | dispatcher_bypass"
+      },
+      "privacyNotes": "Do not include the full log documents; report status comparison only."
+    }
+  ],
+  "redactedFields": [
+    "rawVin",
+    "rawPlate",
+    "driverFullName",
+    "truckLabel",
+    "trailerLabel",
+    "rawGpsCoordinates",
+    "checklistItemResponses",
+    "driverPrivateNotes",
+    "defectDescriptions",
+    "photoUri",
+    "signatureImage",
+    "authToken",
+    "secret"
+  ]
+}

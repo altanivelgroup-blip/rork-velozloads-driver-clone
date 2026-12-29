@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Veloz Driver Experience Observability Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventName", "eventVersion", "occurredAt", "platform", "driverIdHash", "sessionId"],
+  "properties": {
+    "eventName": {
+      "type": "string",
+      "enum": [
+        "driver_message_send_started",
+        "driver_message_send_synced",
+        "driver_message_send_failed",
+        "driver_message_retry_tapped",
+        "driver_message_quick_reply_tapped",
+        "driver_attachment_upload_started",
+        "driver_attachment_upload_pending",
+        "driver_attachment_upload_failed",
+        "driver_attachment_upload_synced",
+        "driver_document_preview_opened",
+        "driver_document_annotation_saved",
+        "driver_document_annotation_sync_failed",
+        "driver_settings_changed",
+        "driver_map_preference_used",
+        "driver_pod_review_opened",
+        "driver_pod_submit_started",
+        "driver_pod_submit_blocked",
+        "driver_flow_next_action_tapped",
+        "driver_permission_guardrail_shown",
+        "driver_emergency_message_opened"
+      ]
+    },
+    "eventVersion": { "type": "integer", "minimum": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "platform": { "type": "string", "enum": ["ios", "android", "web-preview"] },
+    "appVersion": { "type": "string" },
+    "driverIdHash": { "type": "string", "description": "One-way hash; never raw driver ID in analytics." },
+    "sessionId": { "type": "string" },
+    "shipmentId": { "type": "string" },
+    "conversationId": { "type": "string" },
+    "conversationScope": { "type": "string", "enum": ["emergency", "hq", "dealer", "fleet", "roadside"] },
+    "documentId": { "type": "string" },
+    "documentType": { "type": "string" },
+    "flowName": {
+      "type": "string",
+      "enum": ["pickup", "delivery", "pod", "sos", "documents", "messages", "settings", "navigation"]
+    },
+    "actionName": { "type": "string" },
+    "stateBefore": { "type": "string" },
+    "stateAfter": { "type": "string" },
+    "syncStatus": { "type": "string", "enum": ["pending", "syncing", "synced", "failed", "offline", "weak_signal"] },
+    "errorCategory": {
+      "type": "string",
+      "enum": ["permission_denied", "network", "timeout", "server_4xx", "server_5xx", "storage", "validation", "unknown"]
+    },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "retryCount": { "type": "integer", "minimum": 0 },
+    "count": { "type": "integer", "minimum": 0 },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["string", "number", "boolean", "null"]
+      },
+      "description": "Non-sensitive operational metadata only. No message bodies, PII, document text, signatures, or raw GPS."
+    }
+  }
+}

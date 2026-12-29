@@ -1,0 +1,109 @@
+{
+  "package": "driver-equipment-sessions",
+  "version": "1.0.0",
+  "description": "Sanitized observability events for future Driver Equipment Sessions implementation. This schema is planning guidance only and does not add runtime telemetry.",
+  "commonFields": {
+    "eventName": "string",
+    "eventVersion": "string",
+    "occurredAt": "ISO-8601 timestamp",
+    "driverIdHash": "string",
+    "sessionIdHash": "string | null",
+    "shipmentIdHash": "string | null",
+    "sessionStatus": "not_started | selecting_equipment | verification_required | active | paused | completed | blocked",
+    "syncStatus": "pending | syncing | failed | synced | not_applicable",
+    "networkState": "online | weak_signal | offline | unknown",
+    "platform": "ios | android | web | unknown",
+    "appVersion": "string",
+    "errorCategory": "string | null"
+  },
+  "events": [
+    {
+      "eventName": "equipment_session_start_requested",
+      "priority": "P0",
+      "fields": {
+        "hasTruckAssignment": "boolean",
+        "hasTrailerAssignment": "boolean",
+        "trailerRequired": "boolean",
+        "existingActiveSessionDetected": "boolean"
+      },
+      "privacyNotes": "Do not include truck/trailer labels if telemetry does not require them; prefer presence booleans and hashed IDs."
+    },
+    {
+      "eventName": "equipment_session_blocked",
+      "priority": "P0",
+      "fields": {
+        "blockedReasonCode": "missing_truck_assignment | missing_trailer_assignment | equipment_unavailable | duplicate_active_session | permission_policy_failure | assignment_conflict | sync_conflict",
+        "requiresDispatchAction": "boolean",
+        "hasCachedAssignmentData": "boolean"
+      },
+      "privacyNotes": "Use reason categories, not free-text driver notes."
+    },
+    {
+      "eventName": "equipment_session_started",
+      "priority": "P0",
+      "fields": {
+        "startSavedLocally": "boolean",
+        "truckConfirmed": "boolean",
+        "trailerConfirmed": "boolean",
+        "trailerRequired": "boolean",
+        "equipmentAvailabilityConfirmed": "boolean"
+      },
+      "privacyNotes": "Do not include precise location unless later policy explicitly requires it."
+    },
+    {
+      "eventName": "equipment_session_ended",
+      "priority": "P0",
+      "fields": {
+        "endSavedLocally": "boolean",
+        "durationMinutesBucket": "0-15 | 16-60 | 61-240 | 241-720 | 721+",
+        "wasPendingSyncAtEnd": "boolean"
+      },
+      "privacyNotes": "Bucket duration to reduce unnecessary precision in analytics."
+    },
+    {
+      "eventName": "equipment_switched",
+      "priority": "P1",
+      "fields": {
+        "equipmentType": "truck | trailer",
+        "requiresReverification": "boolean",
+        "reasonCategory": "dispatch_instruction | equipment_issue | yard_change | correction | other | not_collected",
+        "previousEquipmentIdHash": "string | null",
+        "newEquipmentIdHash": "string | null"
+      },
+      "privacyNotes": "Hash equipment identifiers for telemetry; keep raw IDs only in authorized operational records."
+    },
+    {
+      "eventName": "equipment_session_sync_status_changed",
+      "priority": "P0",
+      "fields": {
+        "previousSyncStatus": "pending | syncing | failed | synced",
+        "nextSyncStatus": "pending | syncing | failed | synced",
+        "attemptCount": "number",
+        "retryScheduled": "boolean",
+        "lastErrorCategory": "network | timeout | permission | conflict | server_4xx | server_5xx | unknown | null"
+      },
+      "privacyNotes": "Do not log payload contents or server response bodies."
+    },
+    {
+      "eventName": "equipment_permission_warning_shown",
+      "priority": "P1",
+      "fields": {
+        "permissionType": "location | notifications | camera",
+        "permissionState": "granted | denied | limited | unavailable | unknown",
+        "blockedAction": "boolean",
+        "settingsDeepLinkShown": "boolean"
+      },
+      "privacyNotes": "Permission events should not include raw device identifiers."
+    }
+  ],
+  "redactedFields": [
+    "messageBody",
+    "documentContent",
+    "signatureImage",
+    "photoUri",
+    "rawGpsCoordinates",
+    "authToken",
+    "secret",
+    "fullDriverProfile"
+  ]
+}

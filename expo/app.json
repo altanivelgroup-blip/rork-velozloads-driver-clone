@@ -1,0 +1,103 @@
+{
+  "expo": {
+    "name": "Velozloads Driver",
+    "slug": "821kg6fgl7ccofkfnkrno",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/images/icon.png",
+    "scheme": "rork-app",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/images/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F6F9FE"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.rork.821kg6fgl7ccofkfnkrno",
+      "buildNumber": "12",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "VelozLoads uses the camera to capture vehicle inspection, VIN, odometer, damage, and proof-of-delivery evidence photos for your active loads.",
+        "NSPhotoLibraryUsageDescription": "VelozLoads needs access to your photo library so you can attach existing inspection, damage, and delivery evidence images to a load.",
+        "NSLocationWhenInUseUsageDescription": "VelozLoads uses your location to activate live ETA intelligence, detect pickup and delivery arrival, and coordinate dispatch + emergency response while you're on an active load.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "VelozLoads tracks your location in the background during active loads so dispatch, HQ Command Center, and Emergency Response always know your position, speed, and ETA — even when your screen is locked or navigation is running.",
+        "NSPhotoLibraryAddUsageDescription": "VelozLoads may save shipment evidence, inspection photos, or delivery-related images to your photo library when needed for load documentation.",
+        "UIBackgroundModes": [
+          "location",
+          "fetch",
+          "remote-notification"
+        ],
+        "LSApplicationQueriesSchemes": [
+          "comgooglemaps",
+          "waze",
+          "google.navigation"
+        ]
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#1268F3"
+      },
+      "package": "com.velozos.driver",
+      "permissions": [
+        "CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ],
+      "versionCode": 12
+    },
+    "web": {
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "origin": "https://rork.com/"
+        }
+      ],
+      "expo-font",
+      "expo-web-browser",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "VelozLoads uses the camera to scan equipment barcodes and QR codes for pre-trip inspections.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "VelozLoads tracks your location in the background during active loads so dispatch, HQ Command Center, and Emergency Response always know your position, speed, and ETA — even when your screen is locked or navigation is running.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
+      "expo-task-manager"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "e9c90b6f-c378-40b7-b13f-0f2a0aba3aee"
+      }
+    }
+  }
+}
