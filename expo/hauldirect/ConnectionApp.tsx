@@ -13,12 +13,15 @@ import { getHaulDirectAuth, readHaulDirectIdentity } from './firebase-auth';
 import { ConnectionError, normalizeEmail, verifyDriverProfile, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase } from './connection';
 import AssignmentBoard from './AssignmentBoard';
 import Phase4Board from './Phase4Board';
+import Phase5Board from './Phase5Board';
 
 const apiOrigin = process.env.EXPO_PUBLIC_HAULDIRECT_API_ORIGIN;
 const phase3Origin = process.env.EXPO_PUBLIC_HAULDIRECT_PHASE3_API_ORIGIN;
 const phase3Enabled = Boolean(phase3Origin?.trim());
 const phase4Origin = process.env.EXPO_PUBLIC_HAULDIRECT_PHASE4_API_ORIGIN;
 const phase4Enabled = Boolean(phase4Origin?.trim());
+const phase5Origin=process.env.EXPO_PUBLIC_HAULDIRECT_PHASE5_API_ORIGIN?.trim();
+const phase5Enabled=!!phase5Origin&&phase4Enabled&&phase5Origin===phase4Origin?.trim();
 const pilotEnabled = phase3Enabled || phase4Enabled;
 type PilotSnapshot = Phase3Snapshot | Phase4Snapshot;
 
@@ -293,10 +296,11 @@ function ConnectionScreen() {
             busy={busy||!isForeground} onRefresh={()=>void refreshPilot()} onCaptureChange={setCapture}
             onAdvance={onAdvance} onEvidence={onEvidence} onDocument={onDocument} isSessionActive={activeSession}/>
             :phase3Enabled && session?.driver && <AssignmentBoard snapshot={isForeground ? session.pilot : null} busy={busy || !isForeground} onRefresh={()=>void refreshPilot()} />}
+          {phase5Enabled&&phase5Origin&&session?.driver&&<Phase5Board key={session.uid+':'+session.driver.id} uid={session.uid} driverId={session.driver.id} apiOrigin={phase5Origin} foreground={isForeground} blocked={capturing} isSessionActive={activeSession}/>}
           <Card>
             <Text style={{ color: palette.ink, fontWeight: '900', marginBottom: 6 }}>{tr('Operational controls locked', 'Controles operativos bloqueados')}</Text>
             <Text style={{ color: palette.muted }}>
-              {phase4Enabled?tr('Only designated test shipments may be updated. GPS, wallet, messages, SOS and billing are unavailable.','Solo se pueden actualizar envíos de prueba designados. GPS, billetera, mensajes, SOS y facturación no están disponibles.'):tr('Load updates, evidence capture, GPS, wallet, messages and emergency dispatch remain unavailable in this read-only checkpoint.',
+              {phase5Enabled?tr('Only designated test shipments may use evidence, messages and foreground GPS. Wallet, SOS and billing remain unavailable.','Solo envíos de prueba designados pueden usar evidencia, mensajes y GPS en primer plano. Billetera, SOS y facturación no están disponibles.'):phase4Enabled?tr('Only designated test shipments may be updated. GPS, wallet, messages, SOS and billing are unavailable.','Solo se pueden actualizar envíos de prueba designados. GPS, billetera, mensajes, SOS y facturación no están disponibles.'):tr('Load updates, evidence capture, GPS, wallet, messages and emergency dispatch remain unavailable in this read-only checkpoint.',
                 'Las actualizaciones, captura de evidencia, GPS, billetera, mensajes y despacho de emergencias no están disponibles en este punto de solo lectura.')}
             </Text>
           </Card>

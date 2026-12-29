@@ -24,11 +24,9 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "VelozLoads uses the camera to capture vehicle inspection, VIN, odometer, damage, and proof-of-delivery evidence photos for your active loads.",
         "NSPhotoLibraryUsageDescription": "VelozLoads needs access to your photo library so you can attach existing inspection, damage, and delivery evidence images to a load.",
-        "NSLocationWhenInUseUsageDescription": "VelozLoads uses your location to activate live ETA intelligence, detect pickup and delivery arrival, and coordinate dispatch + emergency response while you're on an active load.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "VelozLoads tracks your location in the background during active loads so dispatch, HQ Command Center, and Emergency Response always know your position, speed, and ETA \u2014 even when your screen is locked or navigation is running.",
+        "NSLocationWhenInUseUsageDescription": "HaulDirect shares your location with your assigned dispatcher only when you explicitly start the foreground test tracking session.",
         "NSPhotoLibraryAddUsageDescription": "VelozLoads may save shipment evidence, inspection photos, or delivery-related images to your photo library when needed for load documentation.",
         "UIBackgroundModes": [
-          "location",
           "fetch",
           "remote-notification"
         ],
@@ -48,10 +46,7 @@
       "permissions": [
         "CAMERA",
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION",
-        "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
+        "ACCESS_FINE_LOCATION"
       ],
       "versionCode": 12
     },
@@ -71,10 +66,12 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "VelozLoads tracks your location in the background during active loads so dispatch, HQ Command Center, and Emergency Response always know your position, speed, and ETA \u2014 even when your screen is locked or navigation is running.",
-          "isIosBackgroundLocationEnabled": true,
-          "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true
+          "locationAlwaysAndWhenInUsePermission": false,
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false,
+          "locationWhenInUsePermission": "HaulDirect shares your location with your assigned dispatcher only when you explicitly start the foreground test tracking session.",
+          "locationAlwaysPermission": false
         }
       ],
       [

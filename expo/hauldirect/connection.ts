@@ -240,10 +240,11 @@ export async function readPhase3Assignments(
   return decodePhase3Snapshot(body, input.identity);
 }
 
-// Phase 4 exact preview-only deployment (source f72a8df, target null).
+// Phase 4 exact preview-only deployments (f72a8df and integrated Phase 5 backend 1addbb00, target null).
 // Metadata verified; real Firebase connectivity remains untested. No production.
 export const APPROVED_PHASE4_PREVIEW_ORIGINS = Object.freeze([
   'https://rork-hauldirect-qy2ig8koi-roberts-projects-13dd17d9.vercel.app',
+  'https://rork-hauldirect-fksa9gjax-roberts-projects-13dd17d9.vercel.app',
 ] as const);
 export const MAX_PHASE4_CLIENT_FILE_BYTES = 1_700_000;
 export const MAX_PHASE4_CLIENT_PDF_BYTES = 3_800_000;
@@ -357,3 +358,110 @@ export async function downloadPhase4Document(input:Phase4Input,assignment:Phase4
   if(header.length!==5||String.fromCharCode(...header)!=='%PDF-')throw new Phase4Error('document_unavailable');
   return bytes;
 }
+
+// Phase 5 keeps its own exact preview pin. Do not add production aliases or wildcards.
+// Vercel verified READY, preview target null, HaulDirect backend PR #11 SHA 1addbb00.
+export const APPROVED_PHASE5_PREVIEW_ORIGINS:readonly string[]=Object.freeze([
+  'https://rork-hauldirect-fksa9gjax-roberts-projects-13dd17d9.vercel.app',
+]);
+export type Phase5Assignment={id:string;driverId:string;driverName:string;reference:string;status:Phase3Status};
+export type Phase5Message={id:string;sender:'driver'|'dispatch';text:string;at:string};
+export type Phase5Point={latitude:number;longitude:number;accuracy:number;capturedAt:number};
+export type Phase5Fix=Phase5Point&{receivedAt:number};
+export type Phase5Thread={assignment:Phase5Assignment;messages:Phase5Message[];gps:{state:'off'|'live'|'stale'|'locked';fix:Phase5Fix|null;lease:string|null}};
+export type Phase5Input={apiOrigin:string|undefined;identity:AuthIdentity;driverId:string;signal?:AbortSignal};
+export type Phase5Mutation=
+  |{action:'message';messageId:string;text:string}
+  |({action:'start'}&Phase5Point)
+  |({action:'position';lease:string}&Phase5Point)
+  |{action:'stop';lease:string};
+export class Phase5Error extends Error{
+  readonly code:string;
+  constructor(code:string){super(code);this.code=code;this.name='HaulDirectPhase5Error';}
+}
+const p5Bad=():never=>{throw new Phase5Error('invalid_snapshot');};
+const p5Number=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
+export function validPhase5Point(v:unknown,now=Date.now()):v is Phase5Point{
+  const p=asObject(v);return !!p&&p5Number(p.latitude,-90,90)&&p5Number(p.longitude,-180,180)&&p5Number(p.accuracy,0,2000)&&p5Number(p.capturedAt,now-60_000,now+5_000);
+}
+function p5Assignment(raw:unknown,driverId:string):Phase5Assignment{
+  const a=asObject(raw);if(!a||!phase3Id(a.id)||!phase3Id(driverId)||driverId==='owner'||a.driverId!==driverId||!requiredText(a.driverName,120)||!a.driverName.startsWith('TEST')||!requiredText(a.reference,120)||!PHASE3_STATUSES.some(s=>s===a.status))return p5Bad();
+  return {id:a.id,driverId,driverName:a.driverName,reference:a.reference,status:a.status as Phase3Status};
+}
+function p5Envelope(value:unknown){
+  const b=asObject(value);
+  if(!b||b.ok!==true||b.version!==1||b.mode!=='phase5_comms_pilot'||b.projectId!==HAULDIRECT_PROJECT_ID||b.role!=='driver')return p5Bad();
+  return b;
+}
+export function decodePhase5List(value:unknown,driverId:string):Phase5Assignment[]{
+  const b=p5Envelope(value);
+  if(!Array.isArray(b.assignments)||b.assignments.length>20)return p5Bad();
+  const list=b.assignments.map(a=>p5Assignment(a,driverId));
+  if(new Set(list.map(a=>a.id)).size!==list.length)return p5Bad();return list;
+}
+export function decodePhase5Thread(value:unknown,expected:Phase5Assignment):Phase5Thread{
+  const b=p5Envelope(value),assignment=p5Assignment(b.assignment,expected.driverId);
+  if(assignment.id!==expected.id||!Array.isArray(b.messages)||b.messages.length>100)return p5Bad();
+  const seen=new Set<string>();
+  const messages=b.messages.map((raw):Phase5Message=>{
+    const m=asObject(raw);
+    if(!m||!phase3Id(m.id)||seen.has(m.id)||(m.sender!=='driver'&&m.sender!=='dispatch')||!requiredText(m.text,1000)||typeof m.at!=='string'||!Number.isFinite(Date.parse(m.at)))return p5Bad();
+    seen.add(m.id);return {id:m.id,sender:m.sender,text:m.text,at:m.at};
+  });
+  const g=asObject(b.gps);
+  if(!g||!(g.state==='off'||g.state==='live'||g.state==='stale'||g.state==='locked'))return p5Bad();
+  let fix:Phase5Fix|null=null,lease:string|null=null;
+  if(g.state==='live'){
+    if(assignment.status!=='en_route'&&assignment.status!=='in_transit')return p5Bad();
+    const p=asObject(g.fix);
+    if(!p||!p5Number(p.latitude,-90,90)||!p5Number(p.longitude,-180,180)||!p5Number(p.accuracy,0,2000)||!p5Number(p.capturedAt,1,Number.MAX_SAFE_INTEGER)||!p5Number(p.receivedAt,1,Number.MAX_SAFE_INTEGER)||!phase3Id(g.lease))return p5Bad();
+    fix={latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,capturedAt:p.capturedAt,receivedAt:p.receivedAt};lease=g.lease;
+  }else if(g.fix!==null||g.lease!==null)return p5Bad();
+  if((assignment.status==='booked'||assignment.status==='delivered')&&g.state!=='locked')return p5Bad();
+  return {assignment,messages,gps:{state:g.state,fix,lease}};
+}
+const phase5Errors=new Set(['pilot_disabled','pilot_not_connected','pilot_unavailable','not_assigned','assignment_changed','duplicate','pilot_thread_full','pilot_state_held','driver_only','gps_locked','gps_lease_expired','gps_rate_limited','stale_fix','invalid_fix','invalid_request']);
+/** Factory allows synthetic in-process contract tests; the exported app client
+ * below is exclusively bound to the independently verified immutable pins. */
+export function createPhase5Client(approvedOrigins:readonly string[]){
+  async function call(input:Phase5Input,path:string,request:Requester,body?:Record<string,unknown>){
+    const origin=(input.apiOrigin??'').trim().replace(/\/$/,'');
+    if(!origin)throw new ConnectionError('backend-not-configured');
+    if(!approvedOrigins.includes(origin))throw new ConnectionError('wrong-backend');
+    assertHaulDirectIdentity(input.identity);
+    if(!phase3Id(input.driverId)||input.driverId==='owner')return p5Bad();
+    const config=await requestJson(request,origin,'/api/config',undefined,input.signal),firebase=asObject(config.firebase);
+    if(config.mode!=='live'||!firebase||firebase.projectId!==HAULDIRECT_PROJECT_ID||firebase.authDomain!==HAULDIRECT_FIREBASE_CONFIG.authDomain)throw new ConnectionError('wrong-backend');
+    if(input.signal?.aborted)throw new ConnectionError('backend-offline');
+    const url=origin+'/api/driver/phase5'+path;
+    let response:Response;
+    try{response=await request(url,{method:body?'POST':'GET',redirect:'error',cache:'no-store',credentials:'omit',signal:input.signal,headers:{Accept:'application/json',Authorization:'Bearer '+input.identity.token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}
+    catch{throw new ConnectionError('backend-offline');}
+    if(response.redirected||response.url&&response.url!==url)throw new ConnectionError('wrong-backend');
+    if(response.status===401)throw new ConnectionError('session-expired');if(response.status===403)throw new ConnectionError('driver-not-active');
+    let value:unknown;try{value=await response.json();}catch{throw new Phase5Error('pilot_unavailable');}
+    if(!response.ok){const c=asObject(value)?.code;throw new Phase5Error(typeof c==='string'&&phase5Errors.has(c)?c:'pilot_unavailable');}
+    return value;
+  }
+  function expected(a:Phase5Assignment,input:Phase5Input){if(!phase3Id(a.id)||a.driverId!==input.driverId)return p5Bad();}
+  return {
+    async list(input:Phase5Input,request:Requester=fetch){return decodePhase5List(await call(input,'',request),input.driverId);},
+    async read(input:Phase5Input,a:Phase5Assignment,request:Requester=fetch){expected(a,input);return decodePhase5Thread(await call(input,'?id='+encodeURIComponent(a.id),request),a);},
+    async mutate(input:Phase5Input,a:Phase5Assignment,m:Phase5Mutation,request:Requester=fetch){
+      expected(a,input);
+      let body:Record<string,unknown>;
+      if(m.action==='message'){
+        if(!phase3Id(m.messageId)||typeof m.text!=='string'||!m.text.trim()||m.text.trim().length>1000)throw new Phase5Error('invalid_request');
+        body={action:m.action,messageId:m.messageId,text:m.text.trim()};
+      }else if(m.action==='stop'){
+        if(!phase3Id(m.lease))throw new Phase5Error('invalid_request');body={action:m.action,lease:m.lease};
+      }else if(m.action==='start'||m.action==='position'){
+        if(!(a.status==='en_route'||a.status==='in_transit'))throw new Phase5Error('gps_locked');
+        if(!validPhase5Point(m)||m.action==='position'&&!phase3Id(m.lease))throw new Phase5Error('invalid_fix');
+        body={action:m.action,latitude:m.latitude,longitude:m.longitude,accuracy:m.accuracy,capturedAt:m.capturedAt,...(m.action==='position'?{lease:m.lease}:{})};
+      }else throw new Phase5Error('invalid_request');
+      return decodePhase5Thread(await call(input,'',request,{...body,id:a.id,driverId:a.driverId}),a);
+    }
+  };
+}
+export const phase5Client=createPhase5Client(APPROVED_PHASE5_PREVIEW_ORIGINS);
