@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Velozloads Driver",
+    "name": "HaulDirect Driver",
     "slug": "821kg6fgl7ccofkfnkrno",
     "version": "1.0.0",
     "orientation": "default",
@@ -44,7 +44,7 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#1268F3"
       },
-      "package": "com.velozos.driver",
+      "package": "com.hauldirect.driver",
       "permissions": [
         "CAMERA",
         "ACCESS_COARSE_LOCATION",

@@ -2,9 +2,13 @@
   "$schema": "https://rork.com/schema/rork.json",
   "apps": [
     {
-      "name": "Velozloads Driver",
+      "name": "HaulDirect Driver",
       "path": "expo",
-      "framework": "react-native"
+      "framework": "react-native",
+      "settings": {
+        "displayName": "HaulDirect Driver",
+        "androidPackage": "com.hauldirect.driver"
+      }
     },
     {
       "name": "Velozloads Driver",
