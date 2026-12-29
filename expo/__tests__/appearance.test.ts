@@ -19,8 +19,10 @@ describe('driver appearance', () => {
       expect(statusColors.enRoute).toBe(p.green);
     }
   });
-  test('legacy tactical colors unchanged and safety red unaffected', () => {
-    for (const color of ['#051433', 'rgba(18,104,243,0.18)', '#7A1218']) expect(legacyColor('tactical', color)).toBe(color);
+  test('tactical literals become black and gold, safety red unaffected', () => {
+    expect(legacyColor('tactical', '#051433')).toBe('#141A24');
+    expect(legacyColor('tactical', 'rgba(18,104,243,0.18)')).toBe('rgba(216,181,110,0.18)');
+    expect(legacyColor('tactical', 'rgba(229,57,53,0.12)')).toBe('rgba(229,57,53,0.12)');
     expect(legacyColor('classic-light', '#051433')).toBe(appearancePalette('classic-light').steel);
     for (const mode of appearanceModes) expect(legacyColor(mode, '#7A1218')).toBe('#7A1218');
   });

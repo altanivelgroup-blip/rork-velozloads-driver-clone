@@ -384,11 +384,11 @@ export default function TripsScreen() {
         ))}
 
         {activeShipment && leg ? (
-          <Card style={{ borderColor: isApproaching ? palette.yellow : hasArrived ? palette.green : palette.cyan, borderWidth: 1.4 }}>
+          <Card style={{ borderColor: isApproaching ? palette.yellow : hasArrived ? palette.green : palette.statusCyan, borderWidth: 1.4 }}>
             <ScanSweep tone="cyan" />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <LiveDot tone={isApproaching ? 'yellow' : hasArrived ? 'green' : 'cyan'} size={7} />
-              <Text style={{ color: isApproaching ? palette.yellow : hasArrived ? palette.green : palette.cyan, fontWeight: '900', fontSize: 11, letterSpacing: 1.4 }}>
+              <Text style={{ color: isApproaching ? palette.yellow : hasArrived ? palette.green : palette.statusCyan, fontWeight: '900', fontSize: 11, letterSpacing: 1.4 }}>
                 {t(phaseLabel).toUpperCase()}
               </Text>
             </View>
@@ -448,7 +448,7 @@ export default function TripsScreen() {
           {tripSteps.map((step, index) => {
             const done = index < currentIndex;
             const active = index === currentIndex;
-            const dotColor = done ? palette.green : active ? palette.cyan : palette.line;
+            const dotColor = done ? palette.green : active ? palette.statusCyan : palette.line;
             return (
               <View key={step} style={{ flexDirection: 'row', gap: 12, paddingVertical: 9, alignItems: 'center' }}>
                 <View style={{ width: 24, alignItems: 'center' }}>
@@ -457,7 +457,7 @@ export default function TripsScreen() {
                   )}
                 </View>
                 <Text style={{ flex: 1, color: done || active ? palette.ink : palette.muted, fontWeight: active ? '900' : '800' }}>{t(step)}</Text>
-                {active ? <TelemetryBars tone="cyan" bars={4} /> : null}
+                {active ? <TelemetryBars tone="statusCyan" bars={4} /> : null}
               </View>
             );
           })}
@@ -597,7 +597,7 @@ function BackhaulRecommendationCard({ load, onPress }: { load: DriverBackhaulRec
 function BackhaulCard({ load, onPress }: { load: BackhaulOpportunity; onPress: () => void }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
   const { t } = useLanguage();
-  const tone = load.urgency === 'high' ? palette.red : load.urgency === 'medium' ? palette.yellow : palette.cyan;
+  const tone = load.urgency === 'high' ? palette.red : load.urgency === 'medium' ? palette.yellow : palette.statusCyan;
   return (
     <Pressable onPress={onPress}>
       <Card style={{ borderColor: `${tone}66`, borderWidth: 1.2 }}>
@@ -665,7 +665,7 @@ function TacticalMap({ status, shipment }: { status: Shipment['status']; shipmen
   }, [flow, truck, radar]);
   // Route tone derives from operational status BUT is escalated by corridor severity
   // so the route glow quietly reinforces the risk hierarchy without screaming.
-  const statusTone = status === 'Emergency' ? palette.red : status === 'Delivered' ? palette.green : palette.cyan;
+  const statusTone = status === 'Emergency' ? palette.red : status === 'Delivered' ? palette.green : palette.statusCyan;
   const riskTone = severityColor(overall);
   const tone = overall === 'critical' || overall === 'elevated' ? riskTone : statusTone;
   return (
@@ -791,9 +791,9 @@ function TacticalMap({ status, shipment }: { status: Shipment['status']; shipmen
       </Animated.View>
       {/* Header chip */}
       <View style={mapStyles.headerChip}>
-        <LiveDot tone="cyan" size={6} />
+        <LiveDot tone="statusCyan" size={6} />
         <Text style={mapStyles.headerText}>{t('LIVE TELEMETRY')}</Text>
-        <View style={{ marginLeft: 'auto' }}><TelemetryBars tone="cyan" bars={4} /></View>
+        <View style={{ marginLeft: 'auto' }}><TelemetryBars tone="statusCyan" bars={4} /></View>
       </View>
       {/* Corridor risk chip — quiet operational severity indicator */}
       <View style={[mapStyles.riskChip, { borderColor: `${riskTone}66` }]}>
@@ -823,8 +823,8 @@ const mapStylesVariants = buildAppearanceVariants((appearanceMode) => { const { 
     elevation: 10,
   },
   marker: { position: 'absolute', width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: palette.white },
-  truckDot: { width: 32, height: 32, borderRadius: 16, backgroundColor: palette.blue, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: palette.white, shadowColor: palette.blue, shadowOpacity: 1, shadowRadius: 12 },
-  truckPulse: { position: 'absolute', width: 48, height: 48, borderRadius: 24, backgroundColor: legacyColor(appearanceMode, 'rgba(18,104,243,0.25)'), top: -8, left: -8 },
+  truckDot: { width: 32, height: 32, borderRadius: 16, backgroundColor: palette.statusBlue, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: palette.white, shadowColor: palette.statusBlue, shadowOpacity: 1, shadowRadius: 12 },
+  truckPulse: { position: 'absolute', width: 48, height: 48, borderRadius: 24, backgroundColor: appearanceMode === 'tactical' ? 'rgba(18,104,243,0.25)' : legacyColor(appearanceMode, 'rgba(18,104,243,0.25)'), top: -8, left: -8 },
   headerChip: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: legacyColor(appearanceMode, 'rgba(4,8,15,0.6)'), borderWidth: 1, borderColor: palette.hairline },
   headerText: { color: palette.chrome, fontSize: 11, fontWeight: '900', letterSpacing: 1.2 },
   footerChip: { position: 'absolute', bottom: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: legacyColor(appearanceMode, 'rgba(4,8,15,0.6)'), borderWidth: 1, borderColor: palette.hairline },

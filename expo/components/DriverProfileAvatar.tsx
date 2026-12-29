@@ -132,7 +132,7 @@ export function DriverProfileAvatar({ uid, initials, approved, approvalColor }: 
         style={s.avatarButton}
       >
         <AvatarImage image={saved} initials={initials} />
-        {uid ? <View style={s.camera}><Camera size={12} color={palette.white} /></View> : null}
+        {uid ? <View style={s.camera}><Camera size={12} color={palette.onAccent} /></View> : null}
         <View style={[s.verifyBadge, { backgroundColor: approvalColor }]} pointerEvents="none">
           {approved ? <BadgeCheck color={palette.inkDark} size={14} /> : <ShieldAlert color={palette.inkDark} size={14} />}
         </View>
@@ -182,7 +182,7 @@ const sVariants = buildAppearanceVariants((appearanceMode) => { const { palette,
   imageFrame: { width: 64, height: 64, borderRadius: 22, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 1.5, borderColor: legacyColor(appearanceMode, 'rgba(34,211,238,0.5)') },
   largeFrame: { width: 112, height: 112, borderRadius: 28 },
   raster: { width: '100%', height: '100%' },
-  initials: { color: palette.white, fontWeight: '900', fontSize: 22, letterSpacing: 0.5 },
+  initials: { color: palette.onAccent, fontWeight: '900', fontSize: 22, letterSpacing: 0.5 },
   camera: { position: 'absolute', top: -4, right: -4, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: legacyColor(appearanceMode, '#1268F3'), borderWidth: 1.5, borderColor: palette.white },
   verifyBadge: { position: 'absolute', bottom: -4, right: -4, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: palette.white },
   backdrop: { flex: 1, backgroundColor: legacyColor(appearanceMode, 'rgba(0,0,0,0.72)'), alignItems: 'center', justifyContent: 'center', padding: 16 },
@@ -196,7 +196,7 @@ const sVariants = buildAppearanceVariants((appearanceMode) => { const { palette,
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderWidth: 1, borderColor: palette.line, borderRadius: 12, gap: 10, padding: 10, backgroundColor: legacyColor(appearanceMode, '#142740') },
   optionLabel: { color: palette.ink, fontWeight: '800', fontSize: 14, textAlign: 'center' },
   save: { minHeight: 48, borderRadius: 12, backgroundColor: legacyColor(appearanceMode, '#1268F3'), justifyContent: 'center', alignItems: 'center', padding: 12 },
-  saveLabel: { color: palette.white, fontWeight: '900', fontSize: 14, textAlign: 'center' },
+  saveLabel: { color: palette.onAccent, fontWeight: '900', fontSize: 14, textAlign: 'center' },
   disabled: { opacity: 0.45 },
   error: { color: palette.yellow, fontSize: 13, textAlign: 'center' },
   working: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },

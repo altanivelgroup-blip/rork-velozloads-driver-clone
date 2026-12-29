@@ -27,7 +27,7 @@ export default function TabLayout() {
         tabBarInactiveTintColor: palette.chromeMuted,
         tabBarStyle: { height: 88, paddingTop: 10, paddingBottom: 18, backgroundColor: palette.abyss, borderTopWidth: 1, borderTopColor: palette.hairline },
         tabBarLabelStyle: { fontSize: width >= 600 ? 13 : 11, fontWeight: '800' as const, letterSpacing: 0 },
-        tabBarBadgeStyle: { backgroundColor: palette.blue, color: palette.white, fontWeight: '900' as const, fontSize: 11 },
+        tabBarBadgeStyle: { backgroundColor: palette.blue, color: palette.onAccent, fontWeight: '900' as const, fontSize: 11 },
         headerStyle: { backgroundColor: palette.abyss },
         headerShadowVisible: false,
         headerTitleStyle: { fontWeight: '900' as const, color: palette.chrome, letterSpacing: 0.4 },
@@ -49,7 +49,7 @@ export default function TabLayout() {
           title: t('Trips'),
           tabBarIcon: ({ color }) => <Route color={color} size={22} />,
           tabBarBadge: shipUnread.count > 0 ? (shipUnread.count > 99 ? '99+' : String(shipUnread.count)) : undefined,
-          tabBarBadgeStyle: { backgroundColor: shipUnread.hasCritical ? palette.red : shipUnread.hasAttention ? palette.yellow : palette.blue, color: appearanceMode === 'tactical' ? (shipUnread.hasAttention ? palette.inkDark : palette.white) : accentForeground(appearanceMode, shipUnread.hasCritical ? palette.red : shipUnread.hasAttention ? palette.yellow : palette.blue), fontWeight: '900' as const, fontSize: 11 },
+          tabBarBadgeStyle: { backgroundColor: shipUnread.hasCritical ? palette.red : shipUnread.hasAttention ? palette.yellow : palette.blue, color: appearanceMode === 'tactical' ? (shipUnread.hasCritical ? palette.white : palette.onAccent) : accentForeground(appearanceMode, shipUnread.hasCritical ? palette.red : shipUnread.hasAttention ? palette.yellow : palette.blue), fontWeight: '900' as const, fontSize: 11 },
           tabBarActiveBackgroundColor: 'transparent',
         }}
       />

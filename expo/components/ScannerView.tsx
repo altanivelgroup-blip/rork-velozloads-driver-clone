@@ -878,7 +878,7 @@ const styles = StyleSheet.create({
   submitManualText: {
     fontSize: 16,
     fontWeight: '800' as const,
-    color: palette.white,
+    color: palette.onAccent,
   },
   /* --- dedupe modal --- */
   modalBackdrop: {
@@ -940,7 +940,7 @@ const styles = StyleSheet.create({
   dedupePrimaryText: {
     fontSize: 16,
     fontWeight: '800' as const,
-    color: palette.white,
+    color: palette.onAccent,
   },
   dedupeSecondaryBtn: {
     width: '100%',
@@ -994,7 +994,7 @@ const styles = StyleSheet.create({
   permissionPrimaryText: {
     fontSize: 16,
     fontWeight: '800' as const,
-    color: palette.white,
+    color: palette.onAccent,
   },
   permissionSecondaryBtn: {
     paddingVertical: 10,

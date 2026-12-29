@@ -220,7 +220,7 @@ export function SyncStatus({ driverId, mode = 'floating', scopeId, onPress, styl
 
   // ---- COMPACT MODE (small dot with color) ----
   if (mode === 'compact') {
-    const dotColor = showFailed ? palette.red : showUploading ? palette.cyan : showPending ? palette.yellow : palette.blue;
+    const dotColor = showFailed ? palette.red : showUploading ? palette.statusCyan : showPending ? palette.yellow : palette.statusBlue;
     return (
       <Pressable onPress={onPress} hitSlop={8} style={style}>
         <View style={{ position: 'relative' }}>
@@ -249,7 +249,7 @@ export function SyncStatus({ driverId, mode = 'floating', scopeId, onPress, styl
             <CloudOff color={palette.yellow} size={16} />
           ) : showUploading ? (
             <SpinningIcon>
-              <RefreshCw color={palette.cyan} size={16} />
+              <RefreshCw color={palette.statusCyan} size={16} />
             </SpinningIcon>
           ) : showFailed ? (
             <AlertTriangle color={palette.red} size={16} />
@@ -286,8 +286,8 @@ export function SyncStatus({ driverId, mode = 'floating', scopeId, onPress, styl
     outputRange: [1, 0.94],
   });
 
-  const badgeColor = showFailed ? palette.red : showUploading ? palette.blue : showPending ? palette.yellow : palette.blue;
-  const badgeBg = showFailed ? legacyColor(appearanceMode, 'rgba(229,57,53,0.15)') : showUploading ? legacyColor(appearanceMode, 'rgba(18,104,243,0.12)') : legacyColor(appearanceMode, 'rgba(245,184,46,0.12)');
+  const badgeColor = showFailed ? palette.red : showUploading ? palette.statusBlue : showPending ? palette.yellow : palette.statusBlue;
+  const badgeBg = showFailed ? legacyColor(appearanceMode, 'rgba(229,57,53,0.15)') : showUploading ? appearanceMode === 'tactical' ? 'rgba(18,104,243,0.12)' : legacyColor(appearanceMode, 'rgba(18,104,243,0.12)') : legacyColor(appearanceMode, 'rgba(245,184,46,0.12)');
 
   return (
     <Animated.View style={[{ transform: [{ scale }] }, style]}>
@@ -306,7 +306,7 @@ export function SyncStatus({ driverId, mode = 'floating', scopeId, onPress, styl
           <CloudOff color={palette.yellow} size={14} />
         ) : showUploading ? (
           <SpinningIcon>
-            <RefreshCw color={palette.cyan} size={14} />
+            <RefreshCw color={palette.statusCyan} size={14} />
           </SpinningIcon>
         ) : showFailed ? (
           <AlertTriangle color={palette.red} size={14} />
@@ -365,9 +365,9 @@ export function ItemSyncChip({ item, pendingCount, failedCount, onRetry, style }
       return (
         <View style={[styles.itemChip, { backgroundColor: legacyColor(appearanceMode, 'rgba(34,211,238,0.12)'), borderColor: legacyColor(appearanceMode, 'rgba(34,211,238,0.3)') }, style]}>
           <SpinningIcon>
-            <RefreshCw color={palette.cyan} size={10} />
+            <RefreshCw color={palette.statusCyan} size={10} />
           </SpinningIcon>
-          <Text style={[styles.itemChipText, { color: palette.cyan }]}>Uploading…</Text>
+          <Text style={[styles.itemChipText, { color: palette.statusCyan }]}>Uploading…</Text>
         </View>
       );
     }

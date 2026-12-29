@@ -36,20 +36,20 @@ export const DUTY_LABEL: Record<DutyMode, string> = {
   'off-duty': 'Off Duty',
 };
 
-export const DUTY_TONE: Record<DutyMode, 'green' | 'blue' | 'yellow' | 'cyan' | 'purple' | 'red'> = {
+export const DUTY_TONE: Record<DutyMode, 'green' | 'statusBlue' | 'yellow' | 'statusCyan' | 'purple' | 'red'> = {
   available: 'green',
-  'en-route': 'blue',
+  'en-route': 'statusBlue',
   loading: 'yellow',
-  'in-transit': 'cyan',
+  'in-transit': 'statusCyan',
   delivered: 'purple',
   resting: 'yellow',
   emergency: 'red',
-  'off-duty': 'cyan',
+  'off-duty': 'statusCyan',
 };
 
 export function dutyColor(mode: DutyMode): string {
   const tone = DUTY_TONE[mode];
-  return (palette as Record<string, string>)[tone] ?? palette.blue;
+  return (palette as Record<string, string>)[tone] ?? palette.statusBlue;
 }
 
 /** Derive a sensible duty mode from the active shipment status when the

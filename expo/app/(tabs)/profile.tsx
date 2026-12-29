@@ -235,7 +235,7 @@ export default function ProfileScreen() {
   );
 }
 
-function ComplianceChip({ icon: Icon, label, value, tone, layout }: { icon: React.ComponentType<{ color: string; size: number }>; label: string; value: string; tone: 'green' | 'blue' | 'cyan' | 'yellow' | 'red'; layout: ProfileLayout }) {
+function ComplianceChip({ icon: Icon, label, value, tone, layout }: { icon: React.ComponentType<{ color: string; size: number }>; label: string; value: string; tone: 'statusBlue' | 'statusCyan' | 'green' | 'blue' | 'cyan' | 'yellow' | 'red'; layout: ProfileLayout }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
   const profileStyles = profileStylesVariants[appearanceMode];
   const color = tone === 'green' ? palette.green : tone === 'cyan' ? palette.cyan : tone === 'yellow' ? palette.yellow : tone === 'red' ? palette.red : palette.blue;

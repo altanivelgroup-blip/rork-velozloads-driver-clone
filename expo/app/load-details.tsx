@@ -348,7 +348,7 @@ const ldVariants = buildAppearanceVariants((appearanceMode) => { const { palette
   mapWrap: { height: 180, borderRadius: 24, overflow: 'hidden' },
   mapPin: { position: 'absolute', width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: palette.white },
   mapChip: { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: legacyColor(appearanceMode, 'rgba(4,8,15,0.6)'), borderWidth: 1, borderColor: palette.hairline },
-  routePolyline: { position: 'absolute', left: 28, right: 28, top: '50%', height: 2.5, backgroundColor: palette.cyan, opacity: 0.85, shadowColor: palette.cyan, shadowOpacity: 1, shadowRadius: 10, transform: [{ translateY: -1 }, { rotate: '-10deg' }] },
+  routePolyline: { position: 'absolute', left: 28, right: 28, top: '50%', height: 2.5, backgroundColor: palette.statusCyan, opacity: 0.85, shadowColor: palette.statusCyan, shadowOpacity: 1, shadowRadius: 10, transform: [{ translateY: -1 }, { rotate: '-10deg' }] },
   dot: { width: 10, height: 10, borderRadius: 5 },
   divider: { height: 1, backgroundColor: palette.line, marginVertical: 8 },
 }); });

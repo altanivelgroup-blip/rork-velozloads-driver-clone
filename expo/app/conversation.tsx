@@ -527,7 +527,7 @@ export function ConversationWorkspace({ conversationId, embeddedCaseId }: {
                       end={{ x: 1, y: 1 }}
                       style={StyleSheet.absoluteFill}
                     />
-                    <Text style={{ color: palette.white, fontWeight: '600', fontSize: 15, lineHeight: 20 }}>
+                    <Text style={{ color: failed ? palette.white : palette.onAccent, fontWeight: '600', fontSize: 15, lineHeight: 20 }}>
                       {item.body}
                     </Text>
                   </View>
@@ -587,7 +587,7 @@ export function ConversationWorkspace({ conversationId, embeddedCaseId }: {
                     />
                   ) : null}
                   {item.body ? (
-                    <Text style={{ color: palette.white, fontWeight: '600', fontSize: 15, lineHeight: 20 }}>
+                    <Text style={{ color: mine ? palette.onAccent : palette.white, fontWeight: '600', fontSize: 15, lineHeight: 20 }}>
                       {item.body}
                     </Text>
                   ) : null}
@@ -664,7 +664,7 @@ export function ConversationWorkspace({ conversationId, embeddedCaseId }: {
               },
             ]}
           >
-            {sending ? <ActivityIndicator color={palette.white} /> : <Send color={palette.white} size={18} />}
+            {sending ? <ActivityIndicator color={input.trim() ? palette.onAccent : palette.ink} /> : <Send color={input.trim() ? palette.onAccent : palette.ink} size={18} />}
           </Pressable>
         </View>
       </KeyboardAvoidingView>

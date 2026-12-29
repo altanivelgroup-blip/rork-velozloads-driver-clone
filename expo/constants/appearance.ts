@@ -12,6 +12,7 @@ const light: Palette = {
   void: '#F4F5F7', abyss: '#FFFFFF', asphalt: '#E5E7EB', steel: '#FFFFFF', steelHi: '#F1F3F5',
   glass: '#FFFFFF', glassHi: '#F1F3F5', cloud: '#F1F3F5', hairline: '#CBD0D6', line: '#CBD0D6', hairlineHot: '#64748B',
   blue: '#344152', blueDark: '#202B38', blueSoft: '#E2E8F0', cyan: '#334155', cyanGlow: '#CBD5E1',
+  onAccent: '#FFFFFF', statusBlue: '#344152', statusCyan: '#334155',
   green: '#08733D', yellow: '#805500', amber: '#9A4308', purple: '#6741A5', red: '#B91C1C',
 };
 const dark: Palette = {
@@ -19,6 +20,7 @@ const dark: Palette = {
   void: '#111318', abyss: '#191C22', asphalt: '#22262D', steel: '#20242B', steelHi: '#2A3038',
   glass: '#20242B', glassHi: '#2A3038', cloud: '#292E36', hairline: '#505967', line: '#505967', hairlineHot: '#929DAA',
   blue: '#677586', blueDark: '#39434F', blueSoft: '#333B45', cyan: '#C0CAD6', cyanGlow: '#56616E',
+  onAccent: '#FFFFFF', statusBlue: '#677586', statusCyan: '#C0CAD6',
   green: '#69D69C', yellow: '#F1C75B', amber: '#F6AF75', purple: '#C2A8F5', red: '#FF7777',
 };
 export function appearancePalette(mode: AppearanceMode): Palette {
@@ -28,7 +30,7 @@ export function appearanceTokens(mode: AppearanceMode) {
   const palette = appearancePalette(mode);
   const statusColors = mode === 'tactical' ? tacticalStatus : {
     enRoute: palette.green, attention: palette.yellow, delivered: palette.purple,
-    emergency: palette.red, telemetry: palette.cyan, ai: palette.purple,
+    emergency: palette.red, telemetry: palette.statusCyan, ai: palette.purple,
   };
   const shadow = mode === 'tactical' ? tacticalShadow : { ...tacticalShadow, shadowOpacity: 0.08, shadowRadius: 4, elevation: 1 };
   const glow = mode === 'tactical' ? tacticalGlow : { ...tacticalGlow, shadowOpacity: 0, elevation: 0 };
@@ -37,9 +39,33 @@ export function appearanceTokens(mode: AppearanceMode) {
 export function buildAppearanceVariants<T>(factory: (mode: AppearanceMode) => T): Record<AppearanceMode, T> {
   return { tactical: factory('tactical'), 'classic-light': factory('classic-light'), 'classic-dark': factory('classic-dark') };
 }
+/** Black-and-gold equivalents of the original navy/blue decorative literals. */
+const goldHex: Record<string, string> = {
+  '#020409': '#0A0C10', '#020610': '#0A0C10', '#04122a': '#10141C', '#051433': '#141A24',
+  '#06203f': '#141A24', '#10243b': '#141A24', '#0d1b2c': '#141A24', '#0b1a2b': '#141A24',
+  '#0b1426': '#141A24', '#142740': '#1C2330', '#1b2740': '#232B38',
+  '#0a2a6e': '#1C2230', '#0e3f9c': '#2B2720', '#0c5dc2': '#3D331F',
+  '#083d9d': '#B8944F', '#0e5be0': '#D8B56E', '#1268f3': '#D8B56E',
+  '#22d3ee': '#E8C979', '#7fd2ff': '#D8B56E', '#bee7ff': '#E8C979',
+  '#c9d7ec': '#C7CCD3', '#b8c7da': '#C7CCD3', '#d8ecff': '#C7CCD3', '#d9e8ff': '#2A2210',
+};
+
+function goldColor(color: string): string {
+  const normalized = color.toLowerCase();
+  if (goldHex[normalized]) return goldHex[normalized];
+  const match = normalized.match(/^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/);
+  if (!match) return color;
+  const [, r, g, b, a] = match.map(Number);
+  // Bright blue and cyan accents.
+  if (b >= 238 || (r === 34 && g === 211)) return `rgba(216,181,110,${a})`;
+  // Navy and blue-black surfaces.
+  if (b > r + 5 && b > g && r < 40) return r < 10 ? `rgba(10,12,16,${a})` : `rgba(20,26,36,${a})`;
+  return color;
+}
+
 /** Translate old decorative surfaces without changing safety colors or photo overlays. */
 export function legacyColor(mode: AppearanceMode, color: string): string {
-  if (mode === 'tactical') return color;
+  if (mode === 'tactical') return goldColor(color);
   const p = appearancePalette(mode);
   const normalized = color.toLowerCase();
   const map: Record<string,string> = {
@@ -79,7 +105,7 @@ export function readableAccent(mode: AppearanceMode, color: string): string {
   const p = appearancePalette(mode);
   if (mode === 'tactical') {
     const foregrounds: Record<string, string> = {
-      [p.blue]: '#81B7FF', [p.purple]: '#C6A9FF', [p.green]: '#64E3A7',
+      [p.blue]: '#E8C979', [p.statusBlue]: '#81B7FF', [p.purple]: '#C6A9FF', [p.green]: '#64E3A7',
       [p.red]: '#FF9A95',
     };
     return foregrounds[color] ?? color;

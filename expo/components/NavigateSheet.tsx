@@ -103,7 +103,7 @@ export function NavigateSheet() {
                   style={styles.primaryBtn}
                 >
                   <LinearGradient colors={[legacyColor(appearanceMode, '#083D9D'), legacyColor(appearanceMode, '#1268F3')]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-                  <ShieldCheck color={palette.white} size={18} />
+                  <ShieldCheck color={palette.onAccent} size={18} />
                   <Text style={styles.primaryBtnText}>{permission === 'requesting' ? 'Activating…' : 'Enable Veloz GPS tracking'}</Text>
                 </Pressable>
               ) : null}
@@ -176,7 +176,7 @@ const stylesVariants = buildAppearanceVariants((appearanceMode) => { const { pal
     elevation: 8,
     marginTop: 6,
   },
-  primaryBtnText: { color: palette.white, fontSize: 15, fontWeight: '900', letterSpacing: 0.4 },
+  primaryBtnText: { color: palette.onAccent, fontSize: 15, fontWeight: '900', letterSpacing: 0.4 },
   secondaryBtn: { alignItems: 'center', justifyContent: 'center', paddingVertical: 14, marginTop: 6 },
   secondaryBtnText: { color: palette.chromeMuted, fontSize: 12, fontWeight: '800', letterSpacing: 0.6 },
   providerRow: {

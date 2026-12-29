@@ -48,7 +48,7 @@ function kindIcon(kind: ShipmentTimelineKind) {
 function severityColor(s?: 'info' | 'attention' | 'critical', palette: Palette = appearanceTokens('tactical').palette): string {
   if (s === 'critical') return palette.red;
   if (s === 'attention') return palette.yellow;
-  return palette.blue;
+  return palette.statusBlue;
 }
 
 function sourceLabel(source: ShipmentTimelineEvent['source']): string {

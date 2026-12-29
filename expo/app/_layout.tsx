@@ -221,7 +221,7 @@ function FloatingEmergencyButton() {
             elevation: 20,
           }}
         >
-          <Text style={{ color: palette.white, fontSize: 11, fontWeight: '900', lineHeight: 13 }}>{emergencyBadgeLabel}</Text>
+          <Text style={{ color: palette.onAccent, fontSize: 11, fontWeight: '900', lineHeight: 13 }}>{emergencyBadgeLabel}</Text>
         </View>
       ) : null}
     </Pressable>

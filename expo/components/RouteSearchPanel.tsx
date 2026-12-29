@@ -138,7 +138,7 @@ export function RouteSearchPanel({ route, onApply }: Props) {
       </View>
       <View style={css.actions}>
         <Pressable accessibilityRole="button" style={css.primary} onPress={() => apply(draft)}>
-          <Search size={16} color={palette.white} /><Text style={css.primaryText}>{t('Search Loads')}</Text>
+          <Search size={16} color={palette.onAccent} /><Text style={css.primaryText}>{t('Search Loads')}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" disabled={!ready || !hasRoute(draft)} style={[css.secondary, (!ready || !hasRoute(draft)) && { opacity: 0.45 }]} onPress={() => { if (apply(draft)) persist(addSavedRoute(savedRoutes, draft)); }}>
           <Bookmark size={15} color={palette.cyan} /><Text style={css.link}>{t('Save search')}</Text>
@@ -173,7 +173,7 @@ const cssVariants = buildAppearanceVariants((appearanceMode) => { const { palett
   swap: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 5, minHeight: 30 },
   actions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   primary: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: palette.blue, borderRadius: 10, paddingHorizontal: 10 },
-  primaryText: { color: palette.white, fontSize: 14, fontWeight: '800' },
+  primaryText: { color: palette.onAccent, fontSize: 14, fontWeight: '800' },
   secondary: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: palette.hairlineHot, borderRadius: 10, paddingHorizontal: 10 },
   link: { color: palette.cyan, fontSize: 13, fontWeight: '800' },
   active: { color: palette.cyan, fontSize: 13, fontWeight: '700' },

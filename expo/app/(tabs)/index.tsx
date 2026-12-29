@@ -50,7 +50,7 @@ import { LocalizedText as Text } from '@/components/LocalizedText';
 import { useLanguage } from '@/providers/language';
 import { dashboardActionGrid } from '@/utils/dashboardActionGrid';
 
-type Tone = 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple';
+type Tone = 'statusBlue' | 'statusCyan' | 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple';
 
 type CompactSignal = {
   label: string;

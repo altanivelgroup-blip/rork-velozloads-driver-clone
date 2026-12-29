@@ -163,7 +163,7 @@ export function Hero({ eyebrow, title, body }: { eyebrow: string; title: string;
   );
 }
 
-export function Stat({ label, value, tone = 'blue' }: { label: string; value: string; tone?: 'blue' | 'green' | 'yellow' | 'red' | 'purple' | 'cyan' }) {
+export function Stat({ label, value, tone = 'blue' }: { label: string; value: string; tone?: 'statusBlue' | 'statusCyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple' | 'cyan' }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
   const styles = stylesVariants[appearanceMode];
   const color = (palette as Record<string, string>)[tone] ?? palette.blue;
@@ -208,7 +208,7 @@ export function ActionButton({ label, icon: Icon, tone = 'blue', onPress, disabl
     : tone === 'black'
     ? [legacyColor(appearanceMode, '#0B1426'), legacyColor(appearanceMode, '#1B2740')]
     : [legacyColor(appearanceMode, '#083D9D'), legacyColor(appearanceMode, '#1268F3')];
-  const textColor = tone === 'yellow' ? palette.inkDark : palette.white;
+  const textColor = tone === 'yellow' ? palette.inkDark : tone === 'blue' ? palette.onAccent : palette.white;
   // Subtle shimmer sweep so buttons feel alive without arcade noise.
   // Calmer cadence — longer dwell, gentler sweep — keeps buttons alive
   // without ever feeling busy in a working truck cab.
@@ -275,7 +275,7 @@ export function SectionTitle({ title, action }: { title: string; action?: string
  * Lightweight pulsing telemetry indicator. Use anywhere a "live" state
  * should be felt rather than read.
  */
-export function LiveDot({ tone = 'green', size = 8 }: { tone?: 'green' | 'blue' | 'cyan' | 'red' | 'yellow' | 'purple'; size?: number }) {
+export function LiveDot({ tone = 'green', size = 8 }: { tone?: 'statusBlue' | 'statusCyan' | 'green' | 'blue' | 'cyan' | 'red' | 'yellow' | 'purple'; size?: number }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
   const color = (palette as Record<string, string>)[tone] ?? palette.green;
   const pulse = useRef(new Animated.Value(0)).current;
@@ -312,7 +312,7 @@ export function LiveDot({ tone = 'green', size = 8 }: { tone?: 'green' | 'blue' 
  * (Card, hero image, load tile) to add a slow cyan light pass — the
  * "intelligence is processing" feel without arcade noise.
  */
-export function ScanSweep({ tone = 'cyan', interval = 5200, duration = 1800 }: { tone?: 'cyan' | 'blue' | 'purple'; interval?: number; duration?: number }) {
+export function ScanSweep({ tone = 'cyan', interval = 5200, duration = 1800 }: { tone?: 'statusBlue' | 'statusCyan' | 'cyan' | 'blue' | 'purple'; interval?: number; duration?: number }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
   const color = (palette as Record<string, string>)[tone] ?? palette.cyan;
   const v = useRef(new Animated.Value(0)).current;
@@ -344,7 +344,7 @@ export function ScanSweep({ tone = 'cyan', interval = 5200, duration = 1800 }: {
  * Tactical waveform / telemetry mini-bars. Animates a small set of vertical
  * bars to suggest a live operational data stream.
  */
-export function TelemetryBars({ tone = 'cyan', bars = 5 }: { tone?: 'cyan' | 'blue' | 'green'; bars?: number }) {
+export function TelemetryBars({ tone = 'cyan', bars = 5 }: { tone?: 'statusBlue' | 'statusCyan' | 'cyan' | 'blue' | 'green'; bars?: number }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
   const color = (palette as Record<string, string>)[tone] ?? palette.cyan;
   const anims = useRef(Array.from({ length: bars }, () => new Animated.Value(Math.random()))).current;
@@ -393,7 +393,7 @@ export function SystemEvent({
 }: {
   label: string;
   detail?: string;
-  tone?: 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple';
+  tone?: 'statusBlue' | 'statusCyan' | 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple';
   icon?: LucideIcon;
   timestamp?: string;
 }) {
@@ -420,7 +420,7 @@ export function SystemEvent({
  * staggered opacity. Used in conversation threads to communicate active
  * presence without a server-side typing channel.
  */
-export function TypingPulse({ tone = 'cyan' }: { tone?: 'cyan' | 'blue' | 'green' }) {
+export function TypingPulse({ tone = 'cyan' }: { tone?: 'statusBlue' | 'statusCyan' | 'cyan' | 'blue' | 'green' }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
   const color = (palette as Record<string, string>)[tone] ?? palette.cyan;
   const v = useRef(new Animated.Value(0)).current;
@@ -471,7 +471,7 @@ export function UnreadBadge({
   const label = safe > max ? `${max}+` : String(safe);
   return (
     <View style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 999, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: palette.white, shadowColor: bg, shadowOpacity: 0.7, shadowRadius: 8 }}>
-      <Text style={{ color: appearanceMode === 'tactical' ? (tone === 'yellow' ? palette.inkDark : palette.white) : accentForeground(appearanceMode, bg), fontSize: 11, fontWeight: '900' }}>{label}</Text>
+      <Text style={{ color: appearanceMode === 'tactical' ? (tone === 'yellow' ? palette.inkDark : bg === palette.blue || bg === palette.cyan ? palette.onAccent : palette.white) : accentForeground(appearanceMode, bg), fontSize: 11, fontWeight: '900' }}>{label}</Text>
     </View>
   );
 }
@@ -489,7 +489,7 @@ export function StatusBadge({
   compact = false,
 }: {
   label: string;
-  tone?: 'green' | 'blue' | 'yellow' | 'cyan' | 'purple' | 'red';
+  tone?: 'statusBlue' | 'statusCyan' | 'green' | 'blue' | 'yellow' | 'cyan' | 'purple' | 'red';
   active?: boolean;
   onPress?: () => void;
   icon?: LucideIcon;
@@ -691,7 +691,7 @@ export function ProgressBar({
   hint,
 }: {
   progress: number;
-  tone?: 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple';
+  tone?: 'statusBlue' | 'statusCyan' | 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple';
   height?: number;
   label?: string;
   hint?: string;
@@ -809,7 +809,7 @@ export function MetricTile({
   label: string;
   value: string;
   hint?: string;
-  tone?: 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple';
+  tone?: 'statusBlue' | 'statusCyan' | 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple';
   icon?: LucideIcon;
 }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
@@ -836,7 +836,7 @@ export function DutyStrip({
   activeKey,
   onSelect,
 }: {
-  modes: { key: string; label: string; tone: 'green' | 'blue' | 'yellow' | 'cyan' | 'purple' | 'red'; icon?: LucideIcon }[];
+  modes: { key: string; label: string; tone: 'statusBlue' | 'statusCyan' | 'green' | 'blue' | 'yellow' | 'cyan' | 'purple' | 'red'; icon?: LucideIcon }[];
   activeKey: string;
   onSelect: (key: string) => void;
 }) {
@@ -862,7 +862,7 @@ export function DutyStrip({
  * Compact route phase tag — used on cockpit cards to show the live NavPhase
  * with a destination chevron.
  */
-export function RoutePhasePill({ label, tone = 'cyan' }: { label: string; tone?: 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple' }) {
+export function RoutePhasePill({ label, tone = 'cyan' }: { label: string; tone?: 'statusBlue' | 'statusCyan' | 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple' }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
   const color = (palette as Record<string, string>)[tone] ?? palette.cyan;
   return (
@@ -882,7 +882,7 @@ export function RoutePhasePill({ label, tone = 'cyan' }: { label: string; tone?:
 export function CockpitStatRow({
   items,
 }: {
-  items: { label: string; value: string; tone?: 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple' }[];
+  items: { label: string; value: string; tone?: 'statusBlue' | 'statusCyan' | 'cyan' | 'blue' | 'green' | 'yellow' | 'red' | 'purple' }[];
 }) {
   const { palette, statusColors, glow, shadow, mode: appearanceMode } = useAppearance();
   return (
