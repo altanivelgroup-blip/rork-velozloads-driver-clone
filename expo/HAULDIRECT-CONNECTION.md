@@ -77,3 +77,6 @@ check.
 Rollback: close/revert this draft branch. Main and the original applications
 remain unaffected. Do not run the legacy main clone against real accounts until
 its inherited connections are isolated.
+
+The next, separate draft checkpoint for read-only assignments is described in
+`HAULDIRECT-PHASE3.md`. It does not unlock the old operational route tree.

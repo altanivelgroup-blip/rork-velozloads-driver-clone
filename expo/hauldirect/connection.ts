@@ -154,3 +154,87 @@ export async function verifyDriverProfile(
   // Never retain or display other profile fields or any fleet-wide data here.
   return { id: driver.id, name: driver.name };
 }
+
+// Native Phase 3 pilot is separately opted in. This immutable previously
+// verified preview is demo-only; a newly staged exact preview origin must be
+// independently verified and added before any live pilot. Production aliases
+// are NEVER accepted by the Phase 3 reader.
+export const APPROVED_PHASE3_PREVIEW_ORIGINS = Object.freeze([
+  'https://rork-hauldirect-o0982huqq-roberts-projects-13dd17d9.vercel.app',
+] as const);
+
+export function resolvePhase3Origin(value: string | undefined): string {
+  const origin = (value ?? '').trim().replace(/\/$/, '');
+  if (!origin) throw new ConnectionError('backend-not-configured');
+  if (!APPROVED_PHASE3_PREVIEW_ORIGINS.some(o => o === origin)) throw new ConnectionError('wrong-backend');
+  return origin;
+}
+
+export const PHASE3_STATUSES = ['booked', 'en_route', 'in_transit', 'delivered'] as const;
+export type Phase3Status = typeof PHASE3_STATUSES[number];
+export type Phase3Evidence = { photoCount: number; signatureRecorded: boolean; complete: boolean };
+export type Phase3Assignment = {
+  id: string; driverId: string; reference: string; status: Phase3Status;
+  shipmentKind: 'auto' | 'freight' | 'legacy'; cargo: string;
+  originCity: string; originState: string; destCity: string; destState: string;
+  pickupDate: string; deliveryDate: string; pickup: Phase3Evidence; delivery: Phase3Evidence;
+};
+export type Phase3Snapshot = { driver: CheckedDriver; assignments: Phase3Assignment[] };
+const phase3Id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+const bounded = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
+const requiredText = (v: unknown, max: number): v is string => bounded(v, max) && !!v.trim();
+
+function checkedEvidence(v: unknown): Phase3Evidence {
+  const e = asObject(v);
+  if (!e || !Number.isSafeInteger(e.photoCount) || typeof e.photoCount !== 'number' || e.photoCount < 0 || e.photoCount > 100 ||
+      typeof e.signatureRecorded !== 'boolean' || e.complete !== (e.photoCount > 0 && e.signatureRecorded)) {
+    throw new ConnectionError('invalid-profile');
+  }
+  return { photoCount:e.photoCount, signatureRecorded:e.signatureRecorded, complete:e.complete };
+}
+
+export function decodePhase3Snapshot(value: unknown, identity: AuthIdentity): Phase3Snapshot {
+  assertHaulDirectIdentity(identity);
+  const body = asObject(value);
+  const driver = asObject(body?.driver);
+  if (!body || body.ok !== true || body.version !== 1 || body.mode !== 'phase3_read_only' ||
+      body.projectId !== HAULDIRECT_PROJECT_ID || !driver || driver.active !== true ||
+      driver.uid !== identity.uid || normalizeEmail(driver.email) !== normalizeEmail(identity.email) ||
+      !phase3Id(driver.id) || driver.id === 'owner' || !requiredText(driver.name,120) || !driver.name.startsWith('TEST') ||
+      !Array.isArray(body.assignments) || body.assignments.length > 20) throw new ConnectionError('invalid-profile');
+  const driverId = driver.id;
+  const seen = new Set<string>();
+  const assignments = body.assignments.map(raw => {
+    const a = asObject(raw);
+    if (!a || !phase3Id(a.id) || seen.has(a.id) || a.driverId !== driverId ||
+        !requiredText(a.reference,120) || !PHASE3_STATUSES.some(s=>s===a.status) ||
+        (a.shipmentKind !== 'auto' && a.shipmentKind !== 'freight' && a.shipmentKind !== 'legacy') ||
+        !bounded(a.cargo,120) || !requiredText(a.originCity,60) || !bounded(a.originState,2) ||
+        !requiredText(a.destCity,60) || !bounded(a.destState,2) || !bounded(a.pickupDate,10) ||
+        !bounded(a.deliveryDate,10)) throw new ConnectionError('invalid-profile');
+    seen.add(a.id);
+    // Reconstruct only the permitted display shape. Do not store raw responses
+    // (including any unrecognized contact information, storage keys or rates).
+    return { id:a.id, driverId, reference:a.reference, status:a.status as Phase3Status,
+      shipmentKind:a.shipmentKind,cargo:a.cargo,originCity:a.originCity,originState:a.originState,
+      destCity:a.destCity,destState:a.destState,pickupDate:a.pickupDate,deliveryDate:a.deliveryDate,
+      pickup:checkedEvidence(a.pickup),delivery:checkedEvidence(a.delivery) } satisfies Phase3Assignment;
+  });
+  return { driver:{id:driverId,name:driver.name}, assignments };
+}
+
+/** Only authenticated GET requests after the exact preview confirms the project.
+ * No owner/fleet endpoint and no legacy marketplace or operational mutations. */
+export async function readPhase3Assignments(
+  input: { apiOrigin: string | undefined; identity: AuthIdentity; signal?: AbortSignal },
+  request: Requester = fetch,
+): Promise<Phase3Snapshot> {
+  const origin = resolvePhase3Origin(input.apiOrigin);
+  assertHaulDirectIdentity(input.identity);
+  const config = await requestJson(request, origin, '/api/config', undefined, input.signal);
+  const firebase = asObject(config.firebase);
+  if (config.mode !== 'live' || !firebase || firebase.projectId !== HAULDIRECT_PROJECT_ID ||
+      firebase.authDomain !== HAULDIRECT_FIREBASE_CONFIG.authDomain) throw new ConnectionError('wrong-backend');
+  const body = await requestJson(request, origin, '/api/driver/phase3', input.identity.token, input.signal);
+  return decodePhase3Snapshot(body, input.identity);
+}
