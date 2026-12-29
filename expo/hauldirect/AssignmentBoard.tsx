@@ -6,8 +6,8 @@ import { useAppearance } from '../providers/appearance';
 import { useLanguage } from '../providers/language';
 import type { Phase3Assignment, Phase3Evidence, Phase3Snapshot } from './connection';
 
-export default function AssignmentBoard({ snapshot, busy, onRefresh }: {
-  snapshot: Phase3Snapshot | null; busy: boolean; onRefresh: () => void;
+export default function AssignmentBoard({ snapshot, busy, onRefresh, renderActions, phase4 = false }: {
+  snapshot: Phase3Snapshot | null; busy: boolean; onRefresh: () => void; renderActions?: (item:Phase3Assignment)=>React.ReactNode; phase4?:boolean;
 }) {
   const { palette } = useAppearance();
   const { language } = useLanguage();
@@ -27,7 +27,7 @@ export default function AssignmentBoard({ snapshot, busy, onRefresh }: {
   return (
     <>
       <Card>
-        <Text style={{color:palette.yellow,fontSize:12,fontWeight:'900',marginBottom:7}}>{tr('PHASE 3 · READ-ONLY PILOT','FASE 3 · PRUEBA DE SOLO LECTURA')}</Text>
+        <Text style={{color:palette.yellow,fontSize:12,fontWeight:'900',marginBottom:7}}>{phase4?tr('PHASE 4 · TEST EVIDENCE','FASE 4 · EVIDENCIA DE PRUEBA'):tr('PHASE 3 · READ-ONLY PILOT','FASE 3 · PRUEBA DE SOLO LECTURA')}</Text>
         <Text style={{color:palette.ink,fontSize:23,fontWeight:'900'}}>{tr('My assigned shipments','Mis envíos asignados')}</Text>
         <Text style={{color:palette.muted,marginVertical:10}}>{tr('Only designated test shipments assigned to your verified driver profile are shown.','Solo se muestran envíos de prueba asignados a tu perfil de conductor verificado.')}</Text>
         <ActionButton label={busy?tr('Refreshing…','Actualizando…'):tr('Refresh assignments','Actualizar envíos')} tone="blue" disabled={busy} onPress={onRefresh}/>
@@ -51,6 +51,7 @@ export default function AssignmentBoard({ snapshot, busy, onRefresh }: {
             {evidence(tr('Pickup / BOL','Recogida / BOL'),item.pickup)}
             {evidence(tr('Delivery / POD','Entrega / POD'),item.delivery)}
           </View>
+          {renderActions?.(item)}
         </Card>
       ))}
     </>

@@ -160,6 +160,7 @@ export async function verifyDriverProfile(
 // independently verified and added before any live pilot. Production aliases
 // are NEVER accepted by the Phase 3 reader.
 export const APPROVED_PHASE3_PREVIEW_ORIGINS = Object.freeze([
+  'https://rork-hauldirect-lfifcbcmd-roberts-projects-13dd17d9.vercel.app',
   'https://rork-hauldirect-o0982huqq-roberts-projects-13dd17d9.vercel.app',
 ] as const);
 
@@ -237,4 +238,122 @@ export async function readPhase3Assignments(
       firebase.authDomain !== HAULDIRECT_FIREBASE_CONFIG.authDomain) throw new ConnectionError('wrong-backend');
   const body = await requestJson(request, origin, '/api/driver/phase3', input.identity.token, input.signal);
   return decodePhase3Snapshot(body, input.identity);
+}
+
+// Phase 4 exact preview-only deployment (source f72a8df, target null).
+// Metadata verified; real Firebase connectivity remains untested. No production.
+export const APPROVED_PHASE4_PREVIEW_ORIGINS = Object.freeze([
+  'https://rork-hauldirect-qy2ig8koi-roberts-projects-13dd17d9.vercel.app',
+] as const);
+export const MAX_PHASE4_CLIENT_FILE_BYTES = 1_700_000;
+export const MAX_PHASE4_CLIENT_PDF_BYTES = 3_800_000;
+export type Phase4Phase = 'pickup' | 'delivery';
+export type Phase4Controls = {
+  advanceTo: Phase3Status | null; phase: Phase4Phase | null;
+  canPhoto: boolean; canSign: boolean; bolReady: boolean; podReady: boolean; held: boolean;
+};
+export type Phase4Assignment = Phase3Assignment & {revision:string;controls:Phase4Controls};
+export type Phase4Snapshot = {mode:'phase4';driver:CheckedDriver;assignments:Phase4Assignment[]};
+export class Phase4Error extends Error {
+  readonly code:string;
+  constructor(code:string){super(code);this.code=code;this.name='HaulDirectPhase4Error';}
+}
+export function resolvePhase4Origin(value:string|undefined):string {
+  const origin=(value??'').trim().replace(/\/$/,'');
+  if(!origin)throw new ConnectionError('backend-not-configured');
+  if(!APPROVED_PHASE4_PREVIEW_ORIGINS.some(o=>o===origin))throw new ConnectionError('wrong-backend');
+  return origin;
+}
+const badPhase4=():never=>{throw new Phase4Error('invalid_snapshot');};
+export function decodePhase4Snapshot(value:unknown,identity:AuthIdentity):Phase4Snapshot{
+  const body=asObject(value);
+  if(!body||body.mode!=='phase4_evidence_pilot')return badPhase4();
+  // Reuse the verified identity and strictly minimized assigned-load decoder.
+  const base=decodePhase3Snapshot({...body,mode:'phase3_read_only'},identity);
+  const raw=body.assignments as unknown[];
+  const assignments=base.assignments.map((a,i):Phase4Assignment=>{
+    const extra=asObject(raw[i]),c=asObject(extra?.controls);
+    if(!extra||!requiredText(extra.revision,128)||!c||
+       !['canPhoto','canSign','bolReady','podReady','held'].every(k=>typeof c[k]==='boolean'))return badPhase4();
+    const phase=a.status==='en_route'?'pickup':a.status==='in_transit'?'delivery':null;
+    const next=a.status==='booked'?'en_route':a.status==='en_route'&&a.pickup.complete?'in_transit':a.status==='in_transit'&&a.pickup.complete&&a.delivery.complete?'delivered':null;
+    const e=phase?a[phase]:null;
+    if(c.phase!==phase||(c.advanceTo!==null&&c.advanceTo!==next)||
+       (c.canPhoto===true&&(!e||e.signatureRecorded||e.photoCount>=12))||
+       (c.canSign===true&&(!e||e.signatureRecorded||e.photoCount<1))||
+       (c.bolReady===true&&(!a.pickup.complete||!['in_transit','delivered'].includes(a.status)))||
+       (c.podReady===true&&(!a.pickup.complete||!a.delivery.complete||a.status!=='delivered'))||
+       (c.held===true&&(c.advanceTo!==null||c.canPhoto||c.canSign||c.bolReady||c.podReady)))return badPhase4();
+    if((a.status==='in_transit'||a.status==='delivered')&&!a.pickup.complete&&!c.held)return badPhase4();
+    return {...a,revision:extra.revision,controls:{phase,advanceTo:c.advanceTo as Phase3Status|null,canPhoto:c.canPhoto as boolean,
+      canSign:c.canSign as boolean,bolReady:c.bolReady as boolean,podReady:c.podReady as boolean,held:c.held as boolean}};
+  });
+  return {mode:'phase4',driver:base.driver,assignments};
+}
+type Phase4Input={apiOrigin:string|undefined;identity:AuthIdentity;signal?:AbortSignal};
+async function phase4Preflight(input:Phase4Input,request:Requester){
+  const origin=resolvePhase4Origin(input.apiOrigin);assertHaulDirectIdentity(input.identity);
+  const config=await requestJson(request,origin,'/api/config',undefined,input.signal),firebase=asObject(config.firebase);
+  if(config.mode!=='live'||!firebase||firebase.projectId!==HAULDIRECT_PROJECT_ID||firebase.authDomain!==HAULDIRECT_FIREBASE_CONFIG.authDomain)
+    throw new ConnectionError('wrong-backend');
+  return origin;
+}
+const PHASE4_ERRORS=new Set(['pilot_disabled','not_assigned','stale','evidence_required','evidence_locked','phase_locked','evidence_held','evidence_unavailable','photo_required','signer_required','invalid_image','image_too_large','document_locked','document_too_large','document_unavailable','invalid_request','pilot_unavailable','pilot_not_connected']);
+async function phase4Request(input:Phase4Input,request:Requester,path:string,init?:RequestInit){
+  const origin=await phase4Preflight(input,request),url=origin+path;
+  let response:Response;
+  try{
+    response=await request(url,{...init,method:init?.method??'GET',redirect:'error',cache:'no-store',credentials:'omit',signal:input.signal,
+      headers:{Accept:'application/json, application/pdf',...(init?.headers??{}),Authorization:'Bearer '+input.identity.token}});
+  }catch{throw new ConnectionError('backend-offline');}
+  if(response.redirected||(response.url&&response.url!==url))throw new ConnectionError('wrong-backend');
+  if(response.status===401)throw new ConnectionError('session-expired');
+  if(response.status===403)throw new ConnectionError('driver-not-active');
+  if(!response.ok){
+    let code:unknown;
+    try{code=asObject(await response.json())?.code;}catch{}
+    throw new Phase4Error(typeof code==='string'&&PHASE4_ERRORS.has(code)?code:'pilot_unavailable');
+  }
+  return response;
+}
+async function phase4Json(response:Response,identity:AuthIdentity){
+  let body:unknown;
+  try{body=await response.json();}catch{throw new Phase4Error('invalid_snapshot');}
+  return decodePhase4Snapshot(body,identity);
+}
+export async function readPhase4Assignments(input:Phase4Input,request:Requester=fetch){
+  return phase4Json(await phase4Request(input,request,'/api/driver/phase4'),input.identity);
+}
+export async function advancePhase4(input:Phase4Input,assignment:Phase4Assignment,request:Requester=fetch){
+  if(!phase3Id(assignment.id)||!requiredText(assignment.revision,128)||!assignment.controls.advanceTo||assignment.controls.held)throw new Phase4Error('evidence_locked');
+  return phase4Json(await phase4Request(input,request,'/api/driver/phase4',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'advance',id:assignment.id,revision:assignment.revision,from:assignment.status})}),input.identity);
+}
+export type Phase4Upload={phase:Phase4Phase;kind:'photo'|'signature';signerName:string;file:Blob|{uri:string;name:string;type:string};size:number};
+export async function uploadPhase4(input:Phase4Input,assignment:Phase4Assignment,upload:Phase4Upload,request:Requester=fetch){
+  if(!phase3Id(assignment.id)||!requiredText(assignment.revision,128)||assignment.controls.phase!==upload.phase||assignment.controls.held||
+      (upload.kind==='photo'?!assignment.controls.canPhoto:upload.kind==='signature'?!assignment.controls.canSign:true))throw new Phase4Error('evidence_locked');
+  const name=upload.signerName.trim();
+  if(upload.kind==='signature'&&(name.length<2||name.length>80)||upload.kind==='photo'&&name!=='')throw new Phase4Error('signer_required');
+  if(!Number.isSafeInteger(upload.size)||upload.size<1||upload.size>MAX_PHASE4_CLIENT_FILE_BYTES)throw new Phase4Error('image_too_large');
+  if(upload.file.type!==(upload.kind==='photo'?'image/jpeg':'image/png'))throw new Phase4Error('invalid_image');
+  const form=new FormData();
+  form.append('action','evidence');form.append('id',assignment.id);form.append('revision',assignment.revision);
+  form.append('phase',upload.phase);form.append('kind',upload.kind);form.append('signerName',name);
+  // React Native FormData supports {uri,name,type}; Blob is used by offline tests.
+  if('uri' in upload.file){
+    if(!/^file:\/\//.test(upload.file.uri))throw new Phase4Error('invalid_image');
+    form.append('file',upload.file as unknown as Blob);
+  }else form.append('file',upload.file,upload.kind==='photo'?'photo.jpg':'signature.png');
+  // Do not manually set multipart Content-Type; fetch supplies the boundary.
+  return phase4Json(await phase4Request(input,request,'/api/driver/phase4',{method:'POST',body:form}),input.identity);
+}
+export async function downloadPhase4Document(input:Phase4Input,assignment:Phase4Assignment,phase:Phase4Phase,request:Requester=fetch):Promise<ArrayBuffer>{
+  if(!phase3Id(assignment.id)||assignment.controls.held||!(phase==='pickup'?assignment.controls.bolReady:phase==='delivery'&&assignment.controls.podReady))throw new Phase4Error('document_locked');
+  const res=await phase4Request(input,request,'/api/driver/phase4?id='+encodeURIComponent(assignment.id)+'&document='+phase);
+  if(res.headers.get('content-type')?.split(';')[0]!=='application/pdf')throw new Phase4Error('document_unavailable');
+  const declared=Number(res.headers.get('content-length')||0);if(declared>MAX_PHASE4_CLIENT_PDF_BYTES)throw new Phase4Error('document_too_large');
+  const bytes=await res.arrayBuffer(),header=new Uint8Array(bytes,0,Math.min(5,bytes.byteLength));
+  if(bytes.byteLength>MAX_PHASE4_CLIENT_PDF_BYTES)throw new Phase4Error('document_too_large');
+  if(header.length!==5||String.fromCharCode(...header)!=='%PDF-')throw new Phase4Error('document_unavailable');
+  return bytes;
 }

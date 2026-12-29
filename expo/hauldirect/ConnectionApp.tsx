@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, ScrollView, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { AppearanceProvider, useAppearance } from '../providers/appearance';
@@ -9,18 +10,23 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { AppearanceText as Text } from '../components/AppearanceText';
 import { ActionButton, Card, Hero, Screen, getUiStyles } from '../components/ui';
 import { getHaulDirectAuth, readHaulDirectIdentity } from './firebase-auth';
-import { ConnectionError, normalizeEmail, verifyDriverProfile, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity } from './connection';
+import { ConnectionError, normalizeEmail, verifyDriverProfile, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase } from './connection';
 import AssignmentBoard from './AssignmentBoard';
+import Phase4Board from './Phase4Board';
 
 const apiOrigin = process.env.EXPO_PUBLIC_HAULDIRECT_API_ORIGIN;
 const phase3Origin = process.env.EXPO_PUBLIC_HAULDIRECT_PHASE3_API_ORIGIN;
 const phase3Enabled = Boolean(phase3Origin?.trim());
+const phase4Origin = process.env.EXPO_PUBLIC_HAULDIRECT_PHASE4_API_ORIGIN;
+const phase4Enabled = Boolean(phase4Origin?.trim());
+const pilotEnabled = phase3Enabled || phase4Enabled;
+type PilotSnapshot = Phase3Snapshot | Phase4Snapshot;
 
-type Session = { uid: string; email: string; driver: CheckedDriver | null; pilot: Phase3Snapshot | null };
-async function fetchPilot(identity: AuthIdentity): Promise<Phase3Snapshot> {
+type Session = { uid: string; email: string; driver: CheckedDriver | null; pilot: PilotSnapshot | null };
+async function fetchPilot(identity: AuthIdentity): Promise<PilotSnapshot> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 15_000);
-  try { return await readPhase3Assignments({ apiOrigin: phase3Origin, identity, signal: abort.signal }); }
+  try { return phase4Enabled ? await readPhase4Assignments({ apiOrigin:phase4Origin, identity, signal:abort.signal }) : await readPhase3Assignments({ apiOrigin: phase3Origin, identity, signal: abort.signal }); }
   finally { clearTimeout(timer); }
 }
 type Message = { en: string; es: string };
@@ -46,7 +52,30 @@ function connectionMessage(error: unknown): Message {
     case 'firebase-config':
     case 'identity-mismatch':
     case 'invalid-profile':
+    case 'invalid_snapshot':
       return { en: 'Connection blocked: HaulDirect identity or backend could not be verified.', es: 'Conexión bloqueada: no se pudo verificar la identidad o el servidor de HaulDirect.' };
+    case 'stale':
+    case 'not_assigned':
+      return {en:'Assignment changed. Refresh before trying again.',es:'La asignación cambió. Actualiza antes de intentar de nuevo.'};
+    case 'evidence_required':
+    case 'evidence_locked':
+    case 'phase_locked':
+    case 'evidence_held':
+    case 'evidence_unavailable':
+    case 'photo_required':
+      return {en:'Evidence is missing, sealed or needs operator review. Refresh the test shipment.',es:'Falta evidencia, está sellada o necesita revisión. Actualiza el envío de prueba.'};
+    case 'image_too_large':
+    case 'invalid_image':
+    case 'signer_required':
+      return {en:'Capture a valid test image or signature before saving.',es:'Captura una imagen o firma de prueba válida antes de guardar.'};
+    case 'document_locked':
+    case 'document_too_large':
+    case 'document_unavailable':
+      return {en:'The test document is not ready or could not be generated.',es:'El documento de prueba no está listo o no se pudo generar.'};
+    case 'pilot_disabled':
+    case 'pilot_not_connected':
+    case 'pilot_unavailable':
+      return {en:'The connected pilot is not available. Ask your operator to verify the test preview.',es:'La prueba conectada no está disponible. Pide al operador que revise la vista de prueba.'};
     default:
       return { en: 'HaulDirect sign-in could not be completed. Contact your operator.', es: 'No se pudo iniciar sesión en HaulDirect. Contacta a tu operador.' };
   }
@@ -68,6 +97,9 @@ function ConnectionScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Message | null>(null);
   const running = useRef(false);
+  const captureLock=useRef(false);
+  const [capturing,setCapturing]=useState(false);
+  const setCapture=(active:boolean)=>{captureLock.current=active;setCapturing(active);};
   const foreground = useRef(AppState.currentState === 'active' || AppState.currentState == null);
   const [isForeground,setIsForeground] = useState(foreground.current);
   useEffect(() => {
@@ -84,6 +116,7 @@ function ConnectionScreen() {
   async function onSignIn() {
     if (running.current) return;
     setError(null);
+    setCapture(false);
     if (!normalizeEmail(email) || !password) {
       setError({ en: 'Email and password are required.', es: 'Se requieren correo y contraseña.' });
       return;
@@ -96,8 +129,8 @@ function ConnectionScreen() {
       const credential = await signInWithEmailAndPassword(auth, normalizeEmail(email), password);
       const identity = await readHaulDirectIdentity(credential.user);
       let driver: CheckedDriver | null = null;
-      let pilot: Phase3Snapshot | null = null;
-      if (phase3Enabled) {
+      let pilot: PilotSnapshot | null = null;
+      if (pilotEnabled) {
         pilot = await fetchPilot(identity);
         driver = pilot.driver;
       } else if ((apiOrigin ?? '').trim()) {
@@ -119,7 +152,7 @@ function ConnectionScreen() {
   }
 
   async function refreshPilot() {
-    if (running.current || !session?.driver || !phase3Enabled || !foreground.current) return;
+    if (running.current || captureLock.current || !session?.driver || !pilotEnabled || !foreground.current) return;
     running.current = true;
     setBusy(true);
     // Do not retain stale records while rechecking assignment and driver access.
@@ -146,15 +179,46 @@ function ConnectionScreen() {
   // Poll the opted-in pilot while visible only. No background GPS, sync or
   // cached assignments. Manual refresh remains available at any time.
   useEffect(()=>{
-    if(!phase3Enabled || !session?.driver || !isForeground) return;
+    if(!pilotEnabled || !session?.driver || !isForeground || capturing) return;
     if(!session.pilot && !running.current) void refreshPilot();
     const timer=setInterval(()=>{void refreshPilot();},30_000);
     return ()=>clearInterval(timer);
     // The profile/foreground transition—not every response—drives polling.
-  },[session?.uid,session?.driver?.id,isForeground]);
+  },[session?.uid,session?.driver?.id,isForeground,capturing]);
+
+  const activeSession=()=>!!session&&foreground.current&&getHaulDirectAuth().currentUser?.uid===session.uid;
+  async function phase4Operation<T>(fn:(input:{apiOrigin:string|undefined;identity:AuthIdentity;signal:AbortSignal})=>Promise<T>):Promise<T>{
+    if(!phase4Enabled||!session?.driver||running.current||!activeSession())throw new Phase4Error('pilot_unavailable');
+    running.current=true;setBusy(true);setError(null);
+    setSession(current=>current?{...current,pilot:null}:null);
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),40_000);
+    try{
+      const user=getHaulDirectAuth().currentUser;
+      if(!user||user.uid!==session.uid)throw new ConnectionError('session-expired');
+      const identity=await readHaulDirectIdentity(user);
+      if(!activeSession())throw new ConnectionError('session-expired');
+      const result=await fn({apiOrigin:phase4Origin,identity,signal:abort.signal});
+      if(!activeSession())throw new ConnectionError('session-expired');
+      if(result&&typeof result==='object'&&'mode' in result&&result.mode==='phase4'){
+        const pilot=result as Phase4Snapshot;
+        if(pilot.driver.id!==session.driver.id)throw new ConnectionError('identity-mismatch');
+        if(foreground.current)setSession(current=>current?.uid===identity.uid?{...current,pilot,driver:pilot.driver}:null);
+      }
+      return result;
+    }catch(err){
+      setError(connectionMessage(err));setSession(current=>current?{...current,pilot:null}:null);
+      if(err instanceof ConnectionError&&['session-expired','driver-not-active','identity-mismatch','wrong-backend','invalid-profile'].includes(err.code)){
+        setSession(null);setCapture(false);try{await signOut(getHaulDirectAuth());}catch{}
+      }
+      throw err;
+    }finally{clearTimeout(timer);running.current=false;setBusy(false);}
+  }
+  const onAdvance=async(a:Phase4Assignment)=>{await phase4Operation(input=>advancePhase4(input,a));};
+  const onEvidence=async(a:Phase4Assignment,u:Phase4Upload)=>{await phase4Operation(input=>uploadPhase4(input,a,u));};
+  const onDocument=(a:Phase4Assignment,p:Phase4Phase)=>phase4Operation(input=>downloadPhase4Document(input,a,p));
 
   async function onSignOut() {
-    if (running.current) return;
+    if (running.current||captureLock.current) return;
     running.current = true;
     setBusy(true);
     try {
@@ -190,7 +254,7 @@ function ConnectionScreen() {
           />
           <Card>
             <Text style={{ color: palette.yellow, fontWeight: '900', marginBottom: 12 }}>
-              {phase3Enabled ? tr('PHASE 3 DRIVER PILOT','PRUEBA DE CONDUCTOR FASE 3') : tr('CONNECTION TEST ONLY', 'SOLO PRUEBA DE CONEXIÓN')}
+              {phase4Enabled?tr('PHASE 4 EVIDENCE PILOT','PRUEBA DE EVIDENCIA FASE 4'):phase3Enabled ? tr('PHASE 3 DRIVER PILOT','PRUEBA DE CONDUCTOR FASE 3') : tr('CONNECTION TEST ONLY', 'SOLO PRUEBA DE CONEXIÓN')}
             </Text>
             {session ? (
               <>
@@ -203,7 +267,7 @@ function ConnectionScreen() {
                     ? tr('Active driver profile: ', 'Perfil de conductor activo: ') + session.driver.name
                     : tr('Driver profile not connected yet.', 'El perfil de conductor todavía no está conectado.')}
                 </Text>
-                <ActionButton label={tr('Sign out', 'Cerrar sesión')} tone="blue" disabled={busy} onPress={onSignOut} />
+                <ActionButton label={tr('Sign out', 'Cerrar sesión')} tone="blue" disabled={busy||capturing} onPress={onSignOut} />
               </>
             ) : (
               <>
@@ -224,11 +288,15 @@ function ConnectionScreen() {
             {error && <Text accessibilityRole="alert" style={{ color: palette.red, marginTop: 12, fontWeight: '800' }}>{error[language]}</Text>}
             {busy && <ActivityIndicator color={palette.blue} style={{ marginTop: 12 }} />}
           </Card>
-          {phase3Enabled && session?.driver && <AssignmentBoard snapshot={isForeground ? session.pilot : null} busy={busy || !isForeground} onRefresh={()=>void refreshPilot()} />}
+          {phase4Enabled&&session?.driver?<Phase4Board
+            snapshot={isForeground&&session.pilot&&'mode' in session.pilot&&session.pilot.mode==='phase4'?session.pilot:null}
+            busy={busy||!isForeground} onRefresh={()=>void refreshPilot()} onCaptureChange={setCapture}
+            onAdvance={onAdvance} onEvidence={onEvidence} onDocument={onDocument} isSessionActive={activeSession}/>
+            :phase3Enabled && session?.driver && <AssignmentBoard snapshot={isForeground ? session.pilot : null} busy={busy || !isForeground} onRefresh={()=>void refreshPilot()} />}
           <Card>
             <Text style={{ color: palette.ink, fontWeight: '900', marginBottom: 6 }}>{tr('Operational controls locked', 'Controles operativos bloqueados')}</Text>
             <Text style={{ color: palette.muted }}>
-              {tr('Load updates, evidence capture, GPS, wallet, messages and emergency dispatch remain unavailable in this read-only checkpoint.',
+              {phase4Enabled?tr('Only designated test shipments may be updated. GPS, wallet, messages, SOS and billing are unavailable.','Solo se pueden actualizar envíos de prueba designados. GPS, billetera, mensajes, SOS y facturación no están disponibles.'):tr('Load updates, evidence capture, GPS, wallet, messages and emergency dispatch remain unavailable in this read-only checkpoint.',
                 'Las actualizaciones, captura de evidencia, GPS, billetera, mensajes y despacho de emergencias no están disponibles en este punto de solo lectura.')}
             </Text>
           </Card>
@@ -240,6 +308,7 @@ function ConnectionScreen() {
 
 export default function ConnectionApp() {
   return (
+    <GestureHandlerRootView style={{flex:1}}>
     <SafeAreaProvider>
       <AppearanceProvider>
         <LanguageProvider>
@@ -247,5 +316,6 @@ export default function ConnectionApp() {
         </LanguageProvider>
       </AppearanceProvider>
     </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

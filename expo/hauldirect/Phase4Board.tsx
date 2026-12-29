@@ -1,0 +1,129 @@
+import React,{useRef,useState} from 'react';
+import { Alert,Modal,Platform,View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SignatureSession,type SignatureCapture } from '../components/SignatureSession';
+import { AppearanceText as Text } from '../components/AppearanceText';
+import { ActionButton } from '../components/ui';
+import { useAppearance } from '../providers/appearance';
+import { useLanguage } from '../providers/language';
+import AssignmentBoard from './AssignmentBoard';
+import { MAX_PHASE4_CLIENT_FILE_BYTES,type Phase4Assignment,type Phase4Phase,type Phase4Snapshot,type Phase4Upload } from './connection';
+
+type Props={snapshot:Phase4Snapshot|null;busy:boolean;onRefresh:()=>void;
+  onCaptureChange:(active:boolean)=>void;onAdvance:(a:Phase4Assignment)=>Promise<void>;
+  onEvidence:(a:Phase4Assignment,u:Phase4Upload)=>Promise<void>;
+  onDocument:(a:Phase4Assignment,p:Phase4Phase)=>Promise<ArrayBuffer>;
+  isSessionActive:()=>boolean};
+async function cacheDelete(uri:string|null|undefined){
+  if(uri&&FileSystem.cacheDirectory&&uri.startsWith(FileSystem.cacheDirectory))await FileSystem.deleteAsync(uri,{idempotent:true}).catch(()=>{});
+}
+async function fileSize(uri:string){
+  if(!uri.startsWith('file://'))throw new Error('Private native file unavailable.');
+  const info=await FileSystem.getInfoAsync(uri);
+  const size=info.exists&&!info.isDirectory&&'size' in info?info.size:0;
+  if(typeof size!=='number'||size<1||size>MAX_PHASE4_CLIENT_FILE_BYTES)throw new Error('Image is missing or too large. Capture again.');
+  return size;
+}
+function encodeBase64(bytes:ArrayBuffer){
+  const b=new Uint8Array(bytes),abc='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';let out='';
+  for(let i=0;i<b.length;i+=3){
+    const value=(b[i]<<16)|((b[i+1]??0)<<8)|(b[i+2]??0);
+    out+=abc[(value>>18)&63]+abc[(value>>12)&63]+(i+1<b.length?abc[(value>>6)&63]:'=')+(i+2<b.length?abc[value&63]:'=');
+  }
+  return out;
+}
+export default function Phase4Board(props:Props){
+  const {palette}=useAppearance(),{language}=useLanguage(),tr=(en:string,es:string)=>language==='es'?es:en;
+  const [localBusy,setLocalBusy]=useState(false),[signing,setSigning]=useState<{assignment:Phase4Assignment;phase:Phase4Phase}|null>(null);
+  const lock=useRef(false),signatureSaving=useRef(false);
+  const start=()=>{if(lock.current||props.busy||!props.isSessionActive())return false;lock.current=true;props.onCaptureChange(true);setLocalBusy(true);return true;};
+  const finish=()=>{lock.current=false;props.onCaptureChange(false);setLocalBusy(false);};
+  const err=()=>Alert.alert(tr('Test operation not completed','Operación de prueba no completada'),tr('Refresh the shipment before trying again. No completion is assumed.','Actualiza el envío antes de intentar de nuevo. No se supone que esté completado.'));
+  const photo=async(a:Phase4Assignment)=>{
+    if(!a.controls.phase||!a.controls.canPhoto||!start())return;
+    const phase=a.controls.phase;
+    let original:string|null=null,resized:string|null=null;
+    try{
+      if(Platform.OS==='web')throw new Error('Native camera only.');
+      const permission=await ImagePicker.requestCameraPermissionsAsync();if(!permission.granted)throw new Error('Camera permission required.');
+      const result=await ImagePicker.launchCameraAsync({mediaTypes:['images'],quality:0.8,allowsEditing:false,base64:false,exif:false});
+      if(result.canceled)return;
+      const asset=result.assets[0];if(!asset?.uri||!Number.isFinite(asset.width)||!Number.isFinite(asset.height)||asset.width<1||asset.height<1)throw new Error('Camera image unavailable.');
+      original=asset.uri;
+      const longest=Math.max(asset.width,asset.height);
+      const resize=longest>1280?{resize:asset.width>=asset.height?{width:1280}:{height:1280}}:null;
+      const image=await ImageManipulator.manipulateAsync(asset.uri,resize?[resize]:[],{compress:0.65,format:ImageManipulator.SaveFormat.JPEG});
+      resized=image.uri;
+      const size=await fileSize(image.uri);
+      if(!props.isSessionActive())throw new Error('Reopen the test workspace.');
+      await props.onEvidence(a,{phase,kind:'photo',signerName:'',size,file:{uri:image.uri,name:'test-photo.jpg',type:'image/jpeg'}});
+    }catch{err();}
+    finally{await cacheDelete(resized);if(original!==resized)await cacheDelete(original);finish();}
+  };
+  const beginSignature=(a:Phase4Assignment)=>{
+    if(!a.controls.phase||!a.controls.canSign||Platform.OS==='web'||!start())return;
+    setSigning({assignment:a,phase:a.controls.phase});
+  };
+  const closeSignature=()=>{if(signatureSaving.current)return;setSigning(null);finish();};
+  const saveSignature=async(capture:SignatureCapture)=>{
+    const target=signing;signatureSaving.current=true;
+    try{
+      if(!target||!capture.pngUri||!capture.paths.length||!props.isSessionActive()||
+        capture.type!==(target.phase==='pickup'?'dealer':'customer'))throw new Error(tr('PNG signature capture required.','Se requiere la firma PNG.'));
+      const size=await fileSize(capture.pngUri);
+      await props.onEvidence(target.assignment,{phase:target.phase,kind:'signature',signerName:capture.signerName,size,file:{uri:capture.pngUri,name:'test-signature.png',type:'image/png'}});
+    }finally{await cacheDelete(capture.pngUri);signatureSaving.current=false;}
+  };
+  const advance=(a:Phase4Assignment)=>{
+    const target=a.controls.advanceTo;if(!target)return;
+    Alert.alert(tr('Confirm test shipment update','Confirmar actualización de prueba'),
+      tr('Save the next stage on the designated test load? Signed evidence will remain locked.','¿Guardar la siguiente etapa del envío de prueba? La evidencia firmada permanecerá bloqueada.'),[
+      {text:tr('Cancel','Cancelar'),style:'cancel'},
+      {text:tr('Confirm','Confirmar'),onPress:()=>{if(!start())return;void props.onAdvance(a).catch(err).finally(finish);}},
+    ]);
+  };
+  const share=(a:Phase4Assignment,phase:Phase4Phase)=>{
+    Alert.alert(tr('Test document','Documento de prueba'),tr('Open the system share sheet for this TEST document? Only share it with your approved test operator.','¿Abrir el menú para compartir este documento de PRUEBA? Compártelo solo con tu operador de prueba autorizado.'),[
+      {text:tr('Cancel','Cancelar'),style:'cancel'},
+      {text:tr('Open document','Abrir documento'),onPress:()=>{
+        if(!start())return;
+        void (async()=>{
+          let uri:string|null=null;
+          try{
+            if(Platform.OS==='web'||!await Sharing.isAvailableAsync()||!FileSystem.cacheDirectory)throw new Error('Native PDF sharing unavailable.');
+            const bytes=await props.onDocument(a,phase);
+            if(!props.isSessionActive())throw new Error('Session changed.');
+            // Private cache, no public URL. User explicitly invokes the OS chooser.
+            const name=`HD-TEST-${a.id}-${phase==='pickup'?'BOL':'POD'}-${Date.now()}.pdf`;
+            uri=FileSystem.cacheDirectory+name;
+            await FileSystem.writeAsStringAsync(uri,encodeBase64(bytes),{encoding:FileSystem.EncodingType.Base64});
+            if(!props.isSessionActive())throw new Error('Session changed.');
+            await Sharing.shareAsync(uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:tr('Share TEST evidence','Compartir evidencia de PRUEBA')});
+          }catch{err();}finally{await cacheDelete(uri);finish();}
+        })();
+      }},
+    ]);
+  };
+  return <>
+    <AssignmentBoard phase4 snapshot={props.snapshot} busy={props.busy||localBusy} onRefresh={props.onRefresh} renderActions={item=>{
+      const a=props.snapshot?.assignments.find(x=>x.id===item.id);if(!a)return null;
+      const c=a.controls,disabled=props.busy||localBusy;
+      return <View style={{gap:9,marginTop:14}}>
+        {c.held?<Text style={{color:palette.yellow,fontWeight:'800'}}>{tr('Evidence needs operator review. Actions locked.','La evidencia necesita revisión. Acciones bloqueadas.')}</Text>:null}
+        {c.phase?<Text style={{color:palette.yellow,fontWeight:'800',fontSize:13}}>{c.phase==='pickup'?tr('PICKUP EVIDENCE','EVIDENCIA DE RECOGIDA'):tr('DELIVERY EVIDENCE','EVIDENCIA DE ENTREGA')}</Text>:null}
+        {c.phase&&!c.held?<><ActionButton label={tr('Capture test photo','Capturar foto de prueba')} tone="blue" disabled={disabled||!c.canPhoto} onPress={()=>void photo(a)}/>
+          <ActionButton label={c.phase==='pickup'?tr('Shipper signature','Firma del remitente'):tr('Receiver signature','Firma del destinatario')} tone="black" disabled={disabled||!c.canSign} onPress={()=>beginSignature(a)}/></>:null}
+        {c.advanceTo?<ActionButton label={c.advanceTo==='en_route'?tr('Start en route','Iniciar ruta'):c.advanceTo==='in_transit'?tr('Confirm pickup','Confirmar recogida'):tr('Confirm delivery','Confirmar entrega')} tone="blue" disabled={disabled} onPress={()=>advance(a)}/>:null}
+        {c.bolReady?<ActionButton label={tr('Open TEST BOL','Abrir BOL de PRUEBA')} tone="black" disabled={disabled} onPress={()=>share(a,'pickup')}/>:null}
+        {c.podReady?<ActionButton label={tr('Open TEST POD','Abrir POD de PRUEBA')} tone="black" disabled={disabled} onPress={()=>share(a,'delivery')}/>:null}
+      </View>;
+    }}/>
+    <Modal visible={!!signing} animationType="slide" onRequestClose={closeSignature}>
+      {signing?<GestureHandlerRootView style={{flex:1}}><SignatureSession phase={signing.phase} freight={signing.assignment.shipmentKind==='freight'} contactSuggestion="" onLandscapeChange={()=>{}} onClose={closeSignature} onSave={saveSignature}/></GestureHandlerRootView>:null}
+    </Modal>
+  </>;
+}
