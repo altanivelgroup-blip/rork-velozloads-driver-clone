@@ -319,3 +319,43 @@ test('native equipment screen is reachable only from live authenticated profile'
  assert.match(profile,/data\.canEdit/);assert.match(profile,/data\.role==='driver'/);
  assert.doesNotMatch(profile,/firebase\/firestore|veloz-os/);
 });
+
+import {downloadLiveFleetDocument} from '../hauldirect/connection.ts';
+const actualSigned=(phase)=>({...signed,signatureKey:'fleet/load1/'+phase+'/signature.png',photos:[{id:'picture',key:'fleet/load1/'+phase+'/picture.jpg',at:'2026-12-29T10:00:00Z'}]});
+const docRow={...load,status:'in_transit',pickup:actualSigned('pickup')};
+const docFleet=(row=docRow)=>({...fleet(row),documentsVersion:1});
+const docAssignment=(row=docRow)=>decodeFleet(docFleet(row),identity).assignments[0];
+test('real document availability follows signed evidence, status and backend capability',()=>{
+ assert.equal(docAssignment().controls.bolReady,true);
+ assert.equal(docAssignment().controls.podReady,false);
+ assert.equal(decodeFleet(fleet(docRow),identity).assignments[0].controls.bolReady,false);
+ assert.equal(docAssignment({...docRow,status:'en_route'}).controls.bolReady,false);
+ assert.equal(docAssignment({...docRow,pickup:{...docRow.pickup,signatureKey:'foreign'}}).controls.bolReady,false);
+ assert.equal(docAssignment({...docRow,status:'delivered',delivery:actualSigned('delivery')}).controls.podReady,true);
+ assert.equal(docAssignment({...docRow,status:'delivered'}).controls.podReady,false);
+});
+test('live BOL downloads only from private fleet endpoint with validated PDF',async()=>{
+ const m=responses(live,docFleet(),new Response('%PDF-1.7',{headers:{'content-type':'application/pdf'}}));
+ const bytes=await downloadLiveFleetDocument({identity,expectedDriverId:'d1'},docAssignment(),'pickup',m.request);
+ assert.equal(new TextDecoder().decode(bytes),'%PDF-1.7');
+ assert.equal(m.calls[2].url,'https://rork-hauldirect.vercel.app/api/fleet/file?id=load1&document=pickup');
+ assert.equal(m.calls[2].init.headers.Authorization,'Bearer '+identity.token);
+ const d=responses(live,docFleet());
+ await assert.rejects(downloadLiveFleetDocument({identity,expectedDriverId:'d1'},docAssignment(),'delivery',d.request),e=>e.code==='document_locked');
+ assert.equal(d.calls.length,0);
+});
+test('live document fails closed for reassignment, old backend, invalid PDF and oversized response',async()=>{
+ for(const state of [fleet(docRow),docFleet({...docRow,pickup:empty}),{...docFleet(),loads:[]}]){
+  const m=responses(live,state);
+  await assert.rejects(downloadLiveFleetDocument({identity,expectedDriverId:'d1'},docAssignment(),'pickup',m.request));
+  assert.equal(m.calls.length,2);
+ }
+ for(const response of [new Response('html',{headers:{'content-type':'application/pdf'}}),new Response('%PDF-', {headers:{'content-type':'application/pdf','content-length':'3800001'}}),new Response('%PDF-',{headers:{'content-type':'text/html'}})]){
+  const m=responses(live,docFleet(),response);
+  await assert.rejects(downloadLiveFleetDocument({identity,expectedDriverId:'d1'},docAssignment(),'pickup',m.request));
+ }
+});
+test('field board uses live document actions without pilot fallback',()=>{
+ assert.match(read('hauldirect/ConnectionApp.tsx'),/field\?downloadLiveFleetDocument\(input,a,p\):downloadPhase4Document/);
+ assert.match(read('hauldirect/Phase4Board.tsx'),/props.live\?tr\('Open BOL'/);
+});

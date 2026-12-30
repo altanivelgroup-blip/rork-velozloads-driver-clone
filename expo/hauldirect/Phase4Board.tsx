@@ -117,7 +117,7 @@ export default function Phase4Board(props:Props){
     ]);
   };
   const share=(a:Phase4Assignment,phase:Phase4Phase)=>{
-    Alert.alert(tr('Test document','Documento de prueba'),tr('Open the system share sheet for this TEST document? Only share it with your approved test operator.','¿Abrir el menú para compartir este documento de PRUEBA? Compártelo solo con tu operador de prueba autorizado.'),[
+    Alert.alert(props.live?tr('Signed shipment document','Documento firmado del envío'):tr('Test document','Documento de prueba'),props.live?tr('Open the secure document in the system share menu? Share only with an authorized recipient.','¿Abrir el documento en el menú para compartir? Compártelo solo con un destinatario autorizado.'):tr('Open the system share sheet for this TEST document? Only share it with your approved test operator.','¿Abrir el menú para compartir este documento de PRUEBA? Compártelo solo con tu operador de prueba autorizado.'),[
       {text:tr('Cancel','Cancelar'),style:'cancel'},
       {text:tr('Open document','Abrir documento'),onPress:()=>{
         if(!start())return;
@@ -128,11 +128,11 @@ export default function Phase4Board(props:Props){
             const bytes=await props.onDocument(a,phase);
             if(!props.isSessionActive())throw new Error('Session changed.');
             // Private cache, no public URL. User explicitly invokes the OS chooser.
-            const name=`HD-TEST-${a.id}-${phase==='pickup'?'BOL':'POD'}-${Date.now()}.pdf`;
+            const name=`HD-${props.live?'':'TEST-'}${a.id}-${phase==='pickup'?'BOL':'POD'}-${Date.now()}.pdf`;
             uri=FileSystem.cacheDirectory+name;
             await FileSystem.writeAsStringAsync(uri,encodeBase64(bytes),{encoding:FileSystem.EncodingType.Base64});
             if(!props.isSessionActive())throw new Error('Session changed.');
-            await Sharing.shareAsync(uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:tr('Share TEST evidence','Compartir evidencia de PRUEBA')});
+            await Sharing.shareAsync(uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:props.live?tr('Share signed document','Compartir documento firmado'):tr('Share TEST evidence','Compartir evidencia de PRUEBA')});
           }catch{err();}finally{await cacheDelete(uri);finish();}
         })();
       }},
@@ -149,8 +149,8 @@ export default function Phase4Board(props:Props){
           {props.live&&c.canConfirm?<ActionButton label={tr('Review & confirm evidence','Revisar y confirmar evidencia')} tone="black" disabled={disabled} onPress={()=>beginReview(a)}/>:null}
           {!props.live||c.canSign?<ActionButton label={c.phase==='pickup'?tr('Shipper signature','Firma del remitente'):tr('Receiver signature','Firma del destinatario')} tone="black" disabled={disabled||!c.canSign} onPress={()=>beginSignature(a)}/>:<Text style={{color:palette.muted,fontSize:12}}>{tr('Customer signature opens after evidence confirmation.','La firma del cliente se abre después de confirmar la evidencia.')}</Text>}</>:null}
         {c.advanceTo?<ActionButton label={c.advanceTo==='en_route'?tr('Start en route','Iniciar ruta'):c.advanceTo==='in_transit'?tr('Confirm pickup','Confirmar recogida'):tr('Confirm delivery','Confirmar entrega')} tone="blue" disabled={disabled} onPress={()=>advance(a)}/>:null}
-        {c.bolReady?<ActionButton label={tr('Open TEST BOL','Abrir BOL de PRUEBA')} tone="black" disabled={disabled} onPress={()=>share(a,'pickup')}/>:null}
-        {c.podReady?<ActionButton label={tr('Open TEST POD','Abrir POD de PRUEBA')} tone="black" disabled={disabled} onPress={()=>share(a,'delivery')}/>:null}
+        {c.bolReady?<ActionButton label={props.live?tr('Open BOL','Abrir BOL'):tr('Open TEST BOL','Abrir BOL de PRUEBA')} tone="black" disabled={disabled} onPress={()=>share(a,'pickup')}/>:null}
+        {c.podReady?<ActionButton label={props.live?tr('Open POD','Abrir POD'):tr('Open TEST POD','Abrir POD de PRUEBA')} tone="black" disabled={disabled} onPress={()=>share(a,'delivery')}/>:null}
       </View>;
     }}/>
     <Modal visible={!!review} animationType="slide" onRequestClose={closeReview}>

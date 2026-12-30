@@ -10,7 +10,7 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { AppearanceText as Text } from '../components/AppearanceText';
 import { ActionButton, Card, Hero, Screen, getUiStyles } from '../components/ui';
 import { getHaulDirectAuth, readHaulDirectIdentity } from './firebase-auth';
-import { liveFleet, liveEquipment, type LiveEquipmentChange, readLiveEvidencePhoto, verifyLiveFleetIdentity, ConnectionError, normalizeEmail, verifyDriverProfile, verifyFirebaseDriverIdentity, readFirebaseDriverAssignments, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
+import { liveFleet, liveEquipment, type LiveEquipmentChange, readLiveEvidencePhoto, verifyLiveFleetIdentity, ConnectionError, normalizeEmail, verifyDriverProfile, verifyFirebaseDriverIdentity, readFirebaseDriverAssignments, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, downloadLiveFleetDocument, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
 import AssignmentBoard from './AssignmentBoard';
 import Phase4Board from './Phase4Board';
 import Phase5Board from './Phase5Board';
@@ -105,7 +105,7 @@ function connectionMessage(error: unknown): Message {
     case 'document_locked':
     case 'document_too_large':
     case 'document_unavailable':
-      return {en:'The test document is not ready or could not be generated.',es:'El documento de prueba no está listo o no se pudo generar.'};
+      return {en:'The document is not ready or could not be generated.',es:'El documento no está listo o no se pudo generar.'};
     case 'pilot_disabled':
     case 'pilot_not_connected':
     case 'pilot_unavailable':
@@ -297,7 +297,7 @@ function ConnectionScreen() {
   }
   const onAdvance=async(a:Phase4Assignment)=>{await phase4Operation(input=>field?liveFleet(input,{assignment:a}):advancePhase4(input,a));};
   const onEvidence=async(a:Phase4Assignment,u:Phase4Upload)=>{await phase4Operation(input=>field?liveFleet(input,{assignment:a,upload:u}):uploadPhase4(input,a,u));};
-  const onDocument=(a:Phase4Assignment,p:Phase4Phase)=>phase4Operation(input=>downloadPhase4Document(input,a,p));
+  const onDocument=(a:Phase4Assignment,p:Phase4Phase)=>phase4Operation(input=>field?downloadLiveFleetDocument(input,a,p):downloadPhase4Document(input,a,p));
   const onConfirmEvidence=async(a:Phase4Assignment,p:Phase4Phase)=>{
     const next=await phase4Operation(input=>liveFleet(input,{assignment:a,confirmPhase:p}));
     const fresh=next.assignments.find(x=>x.id===a.id);

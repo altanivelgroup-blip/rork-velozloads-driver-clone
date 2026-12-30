@@ -560,6 +560,12 @@ export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapsh
     const status = PHASE3_STATUSES.find(x => x === load.status);
     if (!status) return badFleet();
     const pickup = evidenceSummary(load.pickup,load.id,'pickup'), delivery = evidenceSummary(load.delivery,load.id,'delivery');
+    const documentEvidence=(raw:unknown,p:Phase4Phase)=>{
+      const s=asObject(raw), prefix='fleet/'+load.id+'/'+p+'/';
+      return !!s && typeof s.signedAt==='string' && Number.isFinite(Date.parse(s.signedAt)) &&
+        typeof s.signatureKey==='string' && s.signatureKey.startsWith(prefix) && /^[A-Za-z0-9_-]+\.png$/.test(s.signatureKey.slice(prefix.length)) &&
+        Array.isArray(s.photos) && s.photos.every(raw=>{const photo=asObject(raw);return !!photo && typeof photo.at==='string' && Number.isFinite(Date.parse(photo.at));});
+    };
     const phase = status === 'en_route' ? 'pickup' : status === 'in_transit' ? 'delivery' : null;
     const current = phase === 'pickup' ? pickup : delivery;
     const advanceTo = status === 'booked' ? 'en_route' :
@@ -579,7 +585,7 @@ export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapsh
       liveDetails:{pickup:stop('origin','pickup'),delivery:stop('dest','delivery'),notes:field('transportNotes'),
         freightWeightLbs:kind==='freight'?positive('freightWeightLbs'):null,freightPieces:kind==='freight'?positive('freightPieces'):null,
         freightPallets:kind==='freight'?positive('freightPallets'):null,equipment:field('equipment')},
-      controls:{phase, advanceTo, held:false, bolReady:false, podReady:false,
+      controls:{phase, advanceTo, held:false, bolReady:data.documentsVersion===1 && documentEvidence(load.pickup,'pickup') && pickup.complete && pickup.photoRefs?.length===pickup.photoCount && (status==='in_transit'||status==='delivered'), podReady:data.documentsVersion===1 && pickup.complete && documentEvidence(load.delivery,'delivery') && delivery.complete && pickup.photoRefs?.length===pickup.photoCount && delivery.photoRefs?.length===delivery.photoCount && status==='delivered',
         canPhoto:!!phase && !current.confirmed && !current.complete && current.photoCount<12,
         canConfirm:!!phase && !current.confirmed && !current.signatureRecorded && current.photoCount>0 && current.photoRefs?.length===current.photoCount,
         canSign:!!phase && !!current.confirmed && !current.signatureRecorded && current.photoCount>0}});
@@ -770,4 +776,24 @@ export async function liveEquipment(input:LiveFleetInput,change?:LiveEquipmentCh
   if(!saved||saved.unitNumber!==body.unitNumber||saved.driverId!==body.driverId||saved.specs!==body.specs||!saved.revision||
       LIVE_EQUIPMENT_FIELDS.some(key=>key in body&&(saved.details[key]??'')!==(['vin','plate','registrationState'].includes(key)?String(body[key]).toUpperCase():body[key])))throw new EquipmentError('save_unconfirmed');
   return next;
+}
+
+export async function downloadLiveFleetDocument(input:LiveFleetInput,assignment:Phase4Assignment,phase:Phase4Phase,request:Requester=fetch):Promise<ArrayBuffer>{
+  const ready=(a:Phase4Assignment)=>phase==='pickup'?a.controls.bolReady:phase==='delivery'&&a.controls.podReady;
+  if(!ready(assignment)||assignment.driverId!==input.expectedDriverId||assignment.controls.held)throw new Phase4Error('document_locked');
+  const snapshot=await liveFleet(input,undefined,request);
+  const fresh=snapshot.assignments.find(a=>a.id===assignment.id);
+  if(!fresh||fresh.driverId!==assignment.driverId||!ready(fresh)||fresh.controls.held)throw new Phase4Error('document_locked');
+  if(input.signal?.aborted)throw new ConnectionError('backend-offline');
+  const url=fleetOrigin+'/api/fleet/file?id='+encodeURIComponent(fresh.id)+'&document='+phase;
+  const res=await request(url,{method:'GET',signal:input.signal,credentials:'omit',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+input.identity.token,Accept:'application/pdf'}});
+  if(res.redirected||(res.url&&res.url!==url))throw new ConnectionError('wrong-backend');
+  if(res.status===401||res.status===403)throw new ConnectionError('session-expired');
+  if(res.status===413)throw new Phase4Error('document_too_large');
+  if(!res.ok||res.headers.get('content-type')?.split(';')[0]!=='application/pdf')throw new Phase4Error('document_unavailable');
+  if(Number(res.headers.get('content-length')||0)>MAX_PHASE4_CLIENT_PDF_BYTES)throw new Phase4Error('document_too_large');
+  const bytes=await res.arrayBuffer();
+  if(bytes.byteLength>MAX_PHASE4_CLIENT_PDF_BYTES)throw new Phase4Error('document_too_large');
+  if(bytes.byteLength<5||String.fromCharCode(...new Uint8Array(bytes,0,5))!=='%PDF-')throw new Phase4Error('document_unavailable');
+  return bytes;
 }
