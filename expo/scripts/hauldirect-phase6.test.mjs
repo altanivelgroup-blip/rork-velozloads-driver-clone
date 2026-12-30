@@ -119,12 +119,12 @@ test('owner sees only own runs, active driver rejects foreign loads and duplicat
 test('live preflight stops demo, wrong project, redirected response and denied account',async()=>{
  for(const v of [{mode:'demo'}, {...live,firebase:{...live.firebase,projectId:'other'}}]){
   const m=responses(v);
-  await assert.rejects(liveFleet({identity},undefined,m.request));
+  await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},undefined,m.request));
   assert.equal(m.calls.length,1);
   assert.equal(m.calls[0].init.headers.Authorization,undefined);
  }
- for(const status of [401,403,404])await assert.rejects(liveFleet({identity},undefined,responses(live,new Response(null,{status})).request));
- await assert.rejects(liveFleet({identity},undefined,async()=>({redirected:true,ok:true})));
+ for(const status of [401,403,404])await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},undefined,responses(live,new Response(null,{status})).request));
+ await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},undefined,async()=>({redirected:true,ok:true})));
 });
 test('pickup and delivery require separate evidence',()=>{
  assert.equal(decode(load).controls.advanceTo,null);
@@ -142,7 +142,7 @@ test('real dispatch paths, authenticated photo and signature forms, advance conf
    const file=new Blob(['abc'],{type:kind==='photo'?'image/jpeg':'image/png'});
    const upload={kind,file,phase:'pickup',size:3,signerName:kind==='photo'?'':'Shipper'};
    const m=responses(live,fleet(before),fleet(after));
-   await liveFleet({identity},{assignment:decode(before),upload},m.request);
+   await liveFleet({identity,expectedDriverId:'d1'},{assignment:decode(before),upload},m.request);
    assert.deepEqual(m.calls.map(c=>c.url),['config','fleet','fleet/file'].map(path=>'https://rork-hauldirect.vercel.app/api/'+path));
    assert.equal(m.calls[2].init.body.get('kind'),kind);
    assert.equal(m.calls[2].init.body.get('id'),load.id);
@@ -150,13 +150,13 @@ test('real dispatch paths, authenticated photo and signature forms, advance conf
  }
  const ready={...load,pickup:signed};
  const m=responses(live,fleet(ready),fleet({...ready,status:'in_transit'}));
- await liveFleet({identity},{assignment:decode(ready)},m.request);
+ await liveFleet({identity,expectedDriverId:'d1'},{assignment:decode(ready)},m.request);
  assert.deepEqual(JSON.parse(m.calls[2].init.body),{action:'advance',id:load.id,from:'en_route'});
 });
 test('reassigned and stale shipments never submit a write',async()=>{
  for(const current of [{...load,driverId:'d2'},{...load,status:'delivered'},load]){
   const m=responses(live,fleet(current));
-  await assert.rejects(liveFleet({identity},{assignment:decode({...load,pickup:signed})},m.request));
+  await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},{assignment:decode({...load,pickup:signed})},m.request));
   assert.equal(m.calls.length,2);
  }
 });
@@ -195,4 +195,38 @@ test('field screen distinguishes authorized sign-in from transient board failure
  assert.match(screen,/driver=await checkFieldIdentity\(identity\)/);
  assert.match(screen,/if\(pilot.driver.id!==driver.id\)throw new ConnectionError\('identity-mismatch'\)/);
  assert.match(screen,/if\(!\(err instanceof ConnectionError\)\|\|err.code!=='backend-offline'\)throw err;/);
+});
+
+test('field reads and mutations are bound to previously authorized driver id',async()=>{
+ const other={...fleet(),me:{role:'driver',driverId:'d2',name:'Other'},loads:[{...load,driverId:'d2'}]};
+ const m=responses(live,other);
+ await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},{assignment:decode(load)},m.request),e=>e.code==='identity-mismatch');
+ assert.equal(m.calls.length,2);
+ const n=responses(live,other);
+ await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},undefined,n.request),e=>e.code==='identity-mismatch');
+ assert.equal(n.calls.length,2);
+});
+test('live freight assignment preserves actual pickup, delivery, timing, instructions and weight',()=>{
+ const row={...load,originBusiness:'Warehouse',originStreet:'100 Test Street',originCity:'Las Vegas',originState:'NV',originZip:'89030',originContactName:'Dock',originContactPhone:'5550100000',pickupStart:'08:00',pickupEnd:'10:00',destStreet:'200 Test Street',destCity:'Henderson',destState:'NV',deliveryStart:'14:00',transportNotes:'Use dock 2',freightWeightLbs:500,freightPieces:2,freightPallets:1};
+ const result=decode(row);
+ assert.equal(result.originCity,'Las Vegas');
+ assert.equal(result.liveDetails.pickup.street,'100 Test Street');
+ assert.equal(result.liveDetails.pickup.start,'08:00');
+ assert.equal(result.liveDetails.delivery.street,'200 Test Street');
+ assert.equal(result.liveDetails.delivery.start,'14:00');
+ assert.equal(result.liveDetails.notes,'Use dock 2');
+ assert.equal(result.liveDetails.freightWeightLbs,500);
+ assert.equal(result.liveDetails.freightPieces,2);
+ assert.equal(decode({...row,freightWeightLbs:0}).liveDetails.freightWeightLbs,null);
+});
+test('active shipments precede completed history and zero assignments are a verified response',()=>{
+ const result=decodeFleet({...fleet(),loads:[{...load,id:'done',status:'delivered',deliveryDate:'2026-12-30'},{...load,id:'active',status:'booked',pickupDate:'2026-12-31'}]},identity);
+ assert.deepEqual(result.assignments.map(a=>a.id),['active','done']);
+ assert.deepEqual(decodeFleet({...fleet(),loads:[]},identity).assignments,[]);
+});
+test('native board shows unavailable rather than empty when no verified snapshot exists',()=>{
+ const board=read('hauldirect/AssignmentBoard.tsx');
+ assert.match(board,/Assignments unavailable/);
+ assert.match(board,/snapshot\.assignments\.length===0/);
+ assert.match(board,/item\.liveDetails\?\.notes/);
 });

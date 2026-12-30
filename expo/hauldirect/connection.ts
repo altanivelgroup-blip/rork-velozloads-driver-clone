@@ -175,11 +175,14 @@ export function resolvePhase3Origin(value: string | undefined): string {
 export const PHASE3_STATUSES = ['booked', 'en_route', 'in_transit', 'delivered'] as const;
 export type Phase3Status = typeof PHASE3_STATUSES[number];
 export type Phase3Evidence = { photoCount: number; signatureRecorded: boolean; complete: boolean };
+export type LiveStopDetails = {business:string;street:string;zip:string;contactName:string;contactPhone:string;start:string;end:string};
+export type LiveShipmentDetails = {pickup:LiveStopDetails;delivery:LiveStopDetails;notes:string;freightWeightLbs:number|null;freightPieces:number|null;freightPallets:number|null;equipment:string};
 export type Phase3Assignment = {
   id: string; driverId: string; reference: string; status: Phase3Status;
   shipmentKind: 'auto' | 'freight' | 'legacy'; cargo: string;
   originCity: string; originState: string; destCity: string; destState: string;
   pickupDate: string; deliveryDate: string; pickup: Phase3Evidence; delivery: Phase3Evidence;
+  liveDetails?: LiveShipmentDetails;
 };
 export type Phase3Snapshot = { driver: CheckedDriver; assignments: Phase3Assignment[] };
 const phase3Id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -554,17 +557,28 @@ export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapsh
     const advanceTo = status === 'booked' ? 'en_route' :
       phase && current.complete ? (phase === 'pickup' ? 'in_transit' : 'delivered') : null;
     const field = (k:string) => typeof load[k] === 'string' ? load[k] : '';
-    const address = (key:string) => ['Business','Street','City'].map(k=>field(key+k)).filter(Boolean).join(', ');
+    const stop=(prefix:string,phase:string):LiveStopDetails=>({
+      business:field(prefix+'Business'),street:field(prefix+'Street'),zip:field(prefix+'Zip'),
+      contactName:field(prefix+'ContactName'),contactPhone:field(prefix+'ContactPhone'),start:field(phase+'Start'),end:field(phase+'End'),
+    });
+    const positive=(key:string):number|null=>typeof load[key]==='number'&&Number.isFinite(load[key])&&Number(load[key])>0?Number(load[key]):null;
     const kind = load.shipmentKind;
     assignments.push({id:load.id, driverId:id, reference:load.reference, status, pickup, delivery,
       revision:status, shipmentKind:kind==='auto'||kind==='freight'?kind:'legacy',
       cargo:[field('year'),field('make'),field('model'),field('vin'),field('commodity')].filter(Boolean).join(' '),
-      originCity:address('origin'),originState:field('originState'),destCity:address('dest'),destState:field('destState'),
+      originCity:field('originCity'),originState:field('originState'),destCity:field('destCity'),destState:field('destState'),
       pickupDate:field('pickupDate'),deliveryDate:field('deliveryDate'),
+      liveDetails:{pickup:stop('origin','pickup'),delivery:stop('dest','delivery'),notes:field('transportNotes'),
+        freightWeightLbs:kind==='freight'?positive('freightWeightLbs'):null,freightPieces:kind==='freight'?positive('freightPieces'):null,
+        freightPallets:kind==='freight'?positive('freightPallets'):null,equipment:field('equipment')},
       controls:{phase, advanceTo, held:false, bolReady:false, podReady:false,
         canPhoto:!!phase && !current.complete && current.photoCount<12,
         canSign:!!phase && !current.signatureRecorded && current.photoCount>0}});
   }
+  // Prioritize active work above delivered history without altering statuses.
+  assignments.sort((a,b)=>Number(a.status==='delivered')-Number(b.status==='delivered')||
+    (a.status==='delivered'?b.deliveryDate.localeCompare(a.deliveryDate):a.pickupDate.localeCompare(b.pickupDate))||
+    a.reference.localeCompare(b.reference));
   return {mode:'phase4',driver:{id,name:me.name},assignments};
 }
 
@@ -601,10 +615,16 @@ export async function verifyLiveFleetIdentity(input:FirebasePilotInput, request:
   return {id:driver.id,name:driver.name};
 }
 
-export async function liveFleet(input:FirebasePilotInput, change?:FieldChange, request:Requester=fetch) {
-  const {identity,signal}=input;
+type LiveFleetInput=FirebasePilotInput & {expectedDriverId:string};
+export async function liveFleet(input:LiveFleetInput, change?:FieldChange, request:Requester=fetch) {
+  const {identity,signal,expectedDriverId}=input;
+  if(!phase3Id(expectedDriverId))throw new ConnectionError('identity-mismatch');
   await checkLiveFleetConfig(input,request);
-  const read=async()=>decodeFleet(await requestJson(request,fleetOrigin,'/api/fleet',identity.token,signal),identity);
+  const read=async()=>{
+    const result=decodeFleet(await requestJson(request,fleetOrigin,'/api/fleet',identity.token,signal),identity);
+    if(result.driver.id!==expectedDriverId)throw new ConnectionError('identity-mismatch');
+    return result;
+  };
   if(signal?.aborted) throw new ConnectionError('backend-offline');
   const snapshot=await read();
   if(!change)return snapshot;

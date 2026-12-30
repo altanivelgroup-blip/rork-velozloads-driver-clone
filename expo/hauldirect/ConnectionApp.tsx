@@ -35,7 +35,10 @@ async function fetchPilot(identity: AuthIdentity, verifiedDriver?: CheckedDriver
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 15_000);
   try {
-    if (field) return await liveFleet({identity,signal:abort.signal});
+    if (field) {
+      if(!verifiedDriver)throw new ConnectionError('identity-mismatch');
+      return await liveFleet({identity,signal:abort.signal,expectedDriverId:verifiedDriver.id});
+    }
     if (firebasePilot) {
       if (!verifiedDriver) throw new ConnectionError('invalid-profile');
       return await readFirebaseDriverAssignments({identity,signal:abort.signal},verifiedDriver);
@@ -232,7 +235,7 @@ function ConnectionScreen() {
           setError(assignmentUnavailable);
         }
       } else {
-        const pilot=await fetchPilot(identity);
+        const pilot=await fetchPilot(identity,session.driver);
         if (pilot.driver.id!==session.driver.id || getHaulDirectAuth().currentUser?.uid!==session.uid)
           throw new ConnectionError('identity-mismatch');
         if (foreground.current) setSession(current=>current?.uid===identity.uid?{...current,driver:pilot.driver,pilot}:null);
@@ -263,7 +266,7 @@ function ConnectionScreen() {
   },[session?.uid,session?.driver?.id,isForeground,capturing]);
 
   const activeSession=()=>!!session&&foreground.current&&getHaulDirectAuth().currentUser?.uid===session.uid;
-  async function phase4Operation<T>(fn:(input:{apiOrigin:string|undefined;identity:AuthIdentity;signal:AbortSignal})=>Promise<T>):Promise<T>{
+  async function phase4Operation<T>(fn:(input:{apiOrigin:string|undefined;identity:AuthIdentity;signal:AbortSignal;expectedDriverId:string})=>Promise<T>):Promise<T>{
     if(!phase4Enabled||!session?.driver||running.current||!activeSession())throw new Phase4Error('pilot_unavailable');
     running.current=true;setBusy(true);setError(null);
     setSession(current=>current?{...current,pilot:null}:null);
@@ -273,7 +276,7 @@ function ConnectionScreen() {
       if(!user||user.uid!==session.uid)throw new ConnectionError('session-expired');
       const identity=await readHaulDirectIdentity(user, !field);
       if(!activeSession())throw new ConnectionError('session-expired');
-      const result=await fn({apiOrigin:phase4Origin,identity,signal:abort.signal});
+      const result=await fn({apiOrigin:phase4Origin,identity,signal:abort.signal,expectedDriverId:session.driver.id});
       if(!activeSession())throw new ConnectionError('session-expired');
       if(result&&typeof result==='object'&&'mode' in result&&result.mode==='phase4'){
         const pilot=result as Phase4Snapshot;

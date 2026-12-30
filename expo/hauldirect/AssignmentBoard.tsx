@@ -16,6 +16,21 @@ export default function AssignmentBoard({ snapshot, busy, onRefresh, renderActio
     booked:tr('Assigned','Asignado'),en_route:tr('En route to pickup','En ruta a recogida'),
     in_transit:tr('In transit','En tránsito'),delivered:tr('Delivered','Entregado'),
   };
+  const stop=(item:Phase3Assignment,phase:'pickup'|'delivery')=>{
+    const detail=item.liveDetails?.[phase];
+    const city=phase==='pickup'?item.originCity:item.destCity;
+    const state=phase==='pickup'?item.originState:item.destState;
+    const date=phase==='pickup'?item.pickupDate:item.deliveryDate;
+    const cityLine=[city,state].filter(Boolean).join(', ')+(detail?.zip?' '+detail.zip:'');
+    return <View style={{marginTop:12}}>
+      <Text style={{color:palette.muted,fontSize:12}}>{phase==='pickup'?tr('PICKUP','RECOGIDA'):tr('DELIVERY','ENTREGA')} · {date||'—'}</Text>
+      {!!(detail?.start||detail?.end)&&<Text style={{color:palette.muted,fontSize:12,marginTop:2}}>{[detail?.start,detail?.end].filter(Boolean).join(' – ')}</Text>}
+      {!!detail?.business&&<Text style={{color:palette.ink,fontWeight:'800',marginTop:3}}>{detail.business}</Text>}
+      {!!detail?.street&&<Text style={{color:palette.ink,marginTop:3}}>{detail.street}</Text>}
+      <Text style={{color:palette.ink,fontSize:16,fontWeight:'800',marginTop:2}}>{cityLine||'—'}</Text>
+      {!!(detail?.contactName||detail?.contactPhone)&&<Text style={{color:palette.muted,marginTop:4}}>{[detail?.contactName,detail?.contactPhone].filter(Boolean).join(' · ')}</Text>}
+    </View>;
+  };
   const evidence=(label:string,item:Phase3Evidence)=>(
     <View style={{flex:1,padding:10,borderRadius:10,borderWidth:1,borderColor:palette.line,backgroundColor:palette.cloud}}>
       <Text style={{color:palette.ink,fontWeight:'800',fontSize:13}}>{label}</Text>
@@ -31,8 +46,8 @@ export default function AssignmentBoard({ snapshot, busy, onRefresh, renderActio
         <Text style={{color:palette.ink,fontSize:23,fontWeight:'900'}}>{tr('My assigned shipments','Mis envíos asignados')}</Text>
         <Text style={{color:palette.muted,marginVertical:10}}>{live?tr('Changes are saved to Dispatch.','Los cambios se guardan en Despacho.'):tr('Only designated test shipments assigned to your verified driver profile are shown.','Solo se muestran envíos de prueba asignados a tu perfil de conductor verificado.')}</Text>
         <ActionButton label={busy?tr('Refreshing…','Actualizando…'):tr('Refresh assignments','Actualizar envíos')} tone="blue" disabled={busy} onPress={onRefresh}/>
-        {!snapshot ? <Text style={{color:palette.muted,marginTop:10}}>{tr('Refresh required to show current assignments.','Actualiza para ver las asignaciones actuales.')}</Text>
-          : snapshot.assignments.length===0 ? <Text style={{color:palette.muted,marginTop:14}}>{live?tr('No shipments assigned.','No hay envíos asignados.'):tr('No test shipments assigned. Ask your dispatcher to assign a designated test shipment.','No tienes envíos de prueba asignados. Pide al operador que te asigne uno.')}</Text> : null}
+        {!snapshot ? <Text style={{color:palette.muted,marginTop:10}}>{busy?tr('Checking current assignments…','Consultando asignaciones…'):tr('Assignments unavailable. Refresh to check again.','Asignaciones no disponibles. Actualiza para consultar de nuevo.')}</Text>
+          : snapshot.assignments.length===0 ? <Text style={{color:palette.muted,marginTop:14}}>{live?tr('No shipments assigned.','No hay envíos asignados.'):tr('No test shipments assigned. Ask your dispatcher to assign a designated test shipment.','No tienes envíos de prueba asignados. Pide al operador que te asigne uno.')}</Text> : live?<Text style={{color:palette.muted,marginTop:12}}>{snapshot.assignments.filter(a=>a.status!=='delivered').length} {tr('active','activos')} · {snapshot.assignments.filter(a=>a.status==='delivered').length} {tr('delivered','entregados')}</Text>:null}
       </Card>
       {snapshot?.assignments.map(item=>(
         <Card key={item.id}>
@@ -42,12 +57,16 @@ export default function AssignmentBoard({ snapshot, busy, onRefresh, renderActio
           </View>
           <Text style={{color:palette.muted,fontWeight:'700',marginTop:8}}>{item.shipmentKind==='auto'?tr('Auto transport','Transporte de autos'):item.shipmentKind==='freight'?tr('Freight','Carga'):tr('Transport','Transporte')}</Text>
           {!!item.cargo && <Text style={{color:palette.ink,marginTop:4,fontWeight:'700'}}>{item.cargo}</Text>}
-          <Text style={{color:palette.muted,fontSize:12,marginTop:14}}>{tr('PICKUP','RECOGIDA')} · {item.pickupDate || '—'}</Text>
-          <Text style={{color:palette.ink,fontSize:16,fontWeight:'800',marginTop:2}}>{item.originCity}{item.originState?', '+item.originState:''}</Text>
+          {item.shipmentKind==='freight'&&item.liveDetails&&<Text style={{color:palette.muted,marginTop:4}}>{[
+            item.liveDetails.freightWeightLbs?item.liveDetails.freightWeightLbs+' lb':'',
+            item.liveDetails.freightPieces?item.liveDetails.freightPieces+' '+tr('pieces','piezas'):'',
+            item.liveDetails.freightPallets?item.liveDetails.freightPallets+' '+tr('pallets','tarimas'):'',
+          ].filter(Boolean).join(' · ')}</Text>}
+          {stop(item,'pickup')}
           <View style={{width:2,height:14,backgroundColor:palette.yellow,marginLeft:6,marginVertical:5}}/>
-          <Text style={{color:palette.muted,fontSize:12}}>{tr('DELIVERY','ENTREGA')} · {item.deliveryDate || '—'}</Text>
-          <Text style={{color:palette.ink,fontSize:16,fontWeight:'800',marginTop:2,marginBottom:14}}>{item.destCity}{item.destState?', '+item.destState:''}</Text>
-          <View style={{flexDirection:'row',gap:8}}>
+          {stop(item,'delivery')}
+          {!!item.liveDetails?.notes&&<View style={{marginTop:12}}><Text style={{color:palette.muted,fontSize:12}}>{tr('Driver instructions','Instrucciones del conductor')}</Text><Text style={{color:palette.ink,marginTop:4}}>{item.liveDetails.notes}</Text></View>}
+          <View style={{flexDirection:'row',gap:8,marginTop:14}}>
             {evidence(tr('Pickup / BOL','Recogida / BOL'),item.pickup)}
             {evidence(tr('Delivery / POD','Entrega / POD'),item.delivery)}
           </View>
