@@ -275,3 +275,47 @@ test('native review panel requires loaded photos before confirmation and opens v
  assert.match(board,/onConfirmEvidence\(review.assignment,review.phase\)/);
  assert.match(board,/setSigning\(\{assignment:fresh,phase:review.phase\}\)/);
 });
+
+import {decodeLiveEquipment,liveEquipmentPayload,liveEquipment} from '../hauldirect/connection.ts';
+const eqUnit={id:'unit1',kind:'truck',unitNumber:'01',specs:'Test truck',status:'available',driverId:'d1',onLoad:false,revision:'2026-12-30T10:00:00Z',details:{make:'Chevrolet',mpgEmpty:'15.7',vin:'1GC4YTEY6RF123456'}};
+const eqDriver={...fleet(),loads:[{...load,truckId:'unit1'}],equipmentVersion:1,units:[eqUnit],drivers:[{id:'d1',name:'Driver'}]};
+const eqOwner={...eqDriver,me:{role:'owner',driverId:'owner',name:identity.email},loads:[],drivers:[{id:'d1',name:'Driver',active:true}]};
+test('equipment uses actual fleet units, active assigned access, and read-only driver role',()=>{
+ const driver=decodeLiveEquipment(eqDriver,identity,'d1');
+ assert.equal(driver.canEdit,false);
+ assert.equal(driver.units[0].details.mpgEmpty,'15.7');
+ assert.throws(()=>decodeLiveEquipment({...eqDriver,loads:[],units:[{...eqUnit,driverId:'other'}]},identity,'d1'),e=>e.code==='identity-mismatch');
+ assert.throws(()=>decodeLiveEquipment({...eqDriver,loads:[{...load,truckId:'unit1',status:'delivered'}],units:[{...eqUnit,driverId:'other'}]},identity,'d1'),e=>e.code==='identity-mismatch');
+ assert.equal(decodeLiveEquipment(eqOwner,identity,'owner').canEdit,true);
+ assert.equal(decodeLiveEquipment({...eqOwner,equipmentVersion:undefined},identity,'owner').canEdit,false);
+});
+const draftUnit={kind:'trailer',unitNumber:'02',specs:'Open carrier',driverId:'owner',details:{trailerType:'Open Car Hauler',carCapacity:'1'}};
+test('equipment rejects driver writes, old backend, duplicate units and stale revisions',()=>{
+ const owner=decodeLiveEquipment(eqOwner,identity,'owner');
+ assert.throws(()=>liveEquipmentPayload({draft:draftUnit},decodeLiveEquipment(eqDriver,identity,'d1')),e=>e.code==='owner_required');
+ assert.throws(()=>liveEquipmentPayload({draft:draftUnit},{...owner,canEdit:false}),e=>e.code==='backend_update_required');
+ assert.throws(()=>liveEquipmentPayload({draft:{...draftUnit,kind:'truck',unitNumber:'01'}},owner),e=>e.code==='duplicate_unit');
+ const old={...eqUnit,revision:'old'};
+ assert.throws(()=>liveEquipmentPayload({draft:{...draftUnit,kind:'truck'},existing:old},owner),e=>e.code==='stale_equipment');
+ assert.equal(liveEquipmentPayload({draft:{...draftUnit,kind:'truck'},existing:eqUnit},owner).expectedRevision,eqUnit.revision);
+});
+test('owner equipment add uses current authenticated fleet API and confirms persisted details',async()=>{
+ const newUnit={id:'unit2',kind:'trailer',unitNumber:'02',specs:'Open carrier',driverId:'owner',status:'available',onLoad:false,revision:'2026-12-30T10:05:00Z',details:draftUnit.details};
+ const m=responses(live,eqOwner,{...eqOwner,units:[eqUnit,newUnit]});
+ const next=await liveEquipment({identity,expectedDriverId:'owner'},{draft:draftUnit},m.request);
+ assert.equal(next.units.length,2);
+ assert.equal(m.calls[2].url,'https://rork-hauldirect.vercel.app/api/fleet');
+ assert.equal(m.calls[2].init.headers.Authorization,'Bearer '+identity.token);
+ assert.deepEqual(JSON.parse(m.calls[2].init.body),{action:'addUnit',kind:'trailer',unitNumber:'02',specs:'Open carrier',driverId:'owner',trailerType:'Open Car Hauler',carCapacity:'1'});
+ const n=responses(live,eqOwner,{...eqOwner,units:[eqUnit,{...newUnit,details:{}}]});
+ await assert.rejects(liveEquipment({identity,expectedDriverId:'owner'},{draft:draftUnit},n.request),e=>e.code==='save_unconfirmed');
+ const d=responses(live,eqDriver);
+ await assert.rejects(liveEquipment({identity,expectedDriverId:'d1'},{draft:draftUnit},d.request),e=>e.code==='owner_required');
+ assert.equal(d.calls.length,2);
+});
+test('native equipment screen is reachable only from live authenticated profile',()=>{
+ const screen=read('hauldirect/ConnectionApp.tsx'),profile=read('hauldirect/EquipmentProfile.tsx');
+ assert.match(screen,/field&&session\?\.driver&&profileOpen&&isForeground/);
+ assert.match(profile,/data\.canEdit/);assert.match(profile,/data\.role==='driver'/);
+ assert.doesNotMatch(profile,/firebase\/firestore|veloz-os/);
+});

@@ -10,10 +10,11 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { AppearanceText as Text } from '../components/AppearanceText';
 import { ActionButton, Card, Hero, Screen, getUiStyles } from '../components/ui';
 import { getHaulDirectAuth, readHaulDirectIdentity } from './firebase-auth';
-import { liveFleet, readLiveEvidencePhoto, verifyLiveFleetIdentity, ConnectionError, normalizeEmail, verifyDriverProfile, verifyFirebaseDriverIdentity, readFirebaseDriverAssignments, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
+import { liveFleet, liveEquipment, type LiveEquipmentChange, readLiveEvidencePhoto, verifyLiveFleetIdentity, ConnectionError, normalizeEmail, verifyDriverProfile, verifyFirebaseDriverIdentity, readFirebaseDriverAssignments, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
 import AssignmentBoard from './AssignmentBoard';
 import Phase4Board from './Phase4Board';
 import Phase5Board from './Phase5Board';
+import EquipmentProfile from './EquipmentProfile';
 
 const field = process.env.EXPO_PUBLIC_HAULDIRECT_FIELD === '1';
 const firebasePilot = process.env.EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT === '1';
@@ -132,6 +133,7 @@ function ConnectionScreen() {
   const running = useRef(false);
   const captureLock=useRef(false);
   const [capturing,setCapturing]=useState(false);
+  const [profileOpen,setProfileOpen]=useState(false);
   const setCapture=(active:boolean)=>{captureLock.current=active;setCapturing(active);};
   const foreground = useRef(AppState.currentState === 'active' || AppState.currentState == null);
   const [isForeground,setIsForeground] = useState(foreground.current);
@@ -146,6 +148,7 @@ function ConnectionScreen() {
     return ()=>listener.remove();
   },[]);
 
+  useEffect(()=>{if(!isForeground&&profileOpen){setProfileOpen(false);setCapture(false);}},[isForeground,profileOpen]);
   async function onSignIn() {
     if (running.current || (error && !password)) return;
     if(firebasePilotConfigurationInvalid){setError({en:'This build has obsolete preview settings. Use the HaulDirect Firebase pilot build.',es:'Esta compilación tiene una configuración de vista previa obsoleta. Usa la compilación de Firebase de HaulDirect.'});return;}
@@ -315,6 +318,19 @@ function ConnectionScreen() {
     }finally{clearTimeout(timer);}
   };
 
+  const onEquipment=async(change?:LiveEquipmentChange)=>{
+    if(!field||!session?.driver||!activeSession())throw new ConnectionError('session-expired');
+    const user=getHaulDirectAuth().currentUser;
+    if(!user||user.uid!==session.uid)throw new ConnectionError('session-expired');
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),25000);
+    try{
+      const identity=await readHaulDirectIdentity(user,false);
+      if(!activeSession())throw new ConnectionError('session-expired');
+      const result=await liveEquipment({identity,expectedDriverId:session.driver.id,signal:abort.signal},change);
+      if(!activeSession())throw new ConnectionError('session-expired');
+      return result;
+    }finally{clearTimeout(timer);}
+  };
   async function onSignOut() {
     if (running.current||captureLock.current) return;
     running.current = true;
@@ -365,6 +381,7 @@ function ConnectionScreen() {
                     ? session.driver.id==='owner' ? tr('Owner-operator','Propietario conductor') : tr('Active driver profile: ', 'Perfil de conductor activo: ') + session.driver.name
                     : tr('Driver profile not connected yet.', 'El perfil de conductor todavía no está conectado.')}
                 </Text>
+                {field&&session.driver?<ActionButton label={tr('Profile · Equipment inventory','Perfil · Inventario de equipo')} tone="black" disabled={busy||capturing||!isForeground} onPress={()=>{setCapture(true);setProfileOpen(true);}}/>:null}
                 <ActionButton label={tr('Sign out', 'Cerrar sesión')} tone="blue" disabled={busy||capturing} onPress={onSignOut} />
               </>
             ) : (
@@ -403,6 +420,7 @@ function ConnectionScreen() {
           </Card>}
         </ScrollView>
       </Screen>
+      {field&&session?.driver&&profileOpen&&isForeground?<EquipmentProfile key={session.uid+':'+session.driver.id} onLoad={onEquipment} onClose={()=>{setProfileOpen(false);setCapture(false);}}/>:null}
     </SafeAreaView>
   );
 }

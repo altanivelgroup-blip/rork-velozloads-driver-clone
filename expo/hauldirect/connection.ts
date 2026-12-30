@@ -691,3 +691,83 @@ export async function readLiveEvidencePhoto(input:LiveFleetInput,assignment:Phas
   if(bytes.byteLength>4_500_000||header[0]!==255||header[1]!==216||header[2]!==255)throw new Phase4Error('invalid_image');
   return bytes;
 }
+
+
+// HaulDirect's actual fleetUnits inventory. Do not use the legacy clone's driver-document inventory.
+export const LIVE_EQUIPMENT_FIELDS=['make','model','year','truckType','rearWheelSetup','fuelType','mpgEmpty','mpgLoaded','mpgTowing','tankGallons','odometer','vin','plate','registrationState','registrationType','registrationExpiration','inspectionExpiration','trailerType','carCapacity','notes'] as const;
+export type LiveEquipmentKey=typeof LIVE_EQUIPMENT_FIELDS[number];
+export type LiveEquipmentKind='truck'|'trailer';
+export type LiveEquipmentDetails=Partial<Record<LiveEquipmentKey,string>>;
+export type LiveUnit={id:string;kind:LiveEquipmentKind;unitNumber:string;specs:string;driverId:string;status:'available'|'maintenance';onLoad:boolean;details:LiveEquipmentDetails;revision:string};
+export type LiveEquipmentSnapshot={role:'owner'|'driver';driverId:string;units:LiveUnit[];drivers:CheckedDriver[];canEdit:boolean};
+export type LiveEquipmentDraft={kind:LiveEquipmentKind;unitNumber:string;specs:string;driverId:string;details:LiveEquipmentDetails};
+export type LiveEquipmentChange={draft:LiveEquipmentDraft;existing?:LiveUnit};
+export class EquipmentError extends Error{
+  readonly code:string;
+  constructor(code:string){super(code);this.code=code;this.name='HaulDirectEquipmentError';}
+}
+export function decodeLiveEquipment(body:unknown,identity:AuthIdentity,expectedDriverId:string):LiveEquipmentSnapshot{
+  const checked=decodeFleet(body,identity);
+  if(checked.driver.id!==expectedDriverId)throw new ConnectionError('identity-mismatch');
+  const data=asObject(body),me=asObject(data?.me);
+  if(!data||!me||!Array.isArray(data.units)||!Array.isArray(data.drivers)||!Array.isArray(data.loads))throw new EquipmentError('invalid_inventory');
+  const role=me.role==='owner'?'owner':'driver';
+  const activeTruckIds=new Set(data.loads.map(asObject).filter(load=>load&&load.driverId===expectedDriverId&&load.status!=='delivered').map(load=>load?.truckId));
+  const seen=new Set<string>();
+  const units:LiveUnit[]=data.units.map(raw=>{
+    const u=asObject(raw);
+    if(!u||!phase3Id(u.id)||seen.has(u.id)||(u.kind!=='truck'&&u.kind!=='trailer')||
+      !requiredText(u.unitNumber,20)||!bounded(u.specs,120)||!bounded(u.driverId,100)||
+      (u.status!=='available'&&u.status!=='maintenance')||typeof u.onLoad!=='boolean')throw new EquipmentError('invalid_inventory');
+    if(role==='driver'&&u.driverId!==expectedDriverId&&!activeTruckIds.has(u.id))throw new ConnectionError('identity-mismatch');
+    seen.add(u.id);
+    const details:LiveEquipmentDetails={};
+    const source=asObject(u.details);
+    if(u.details!==undefined&&!source)throw new EquipmentError('invalid_inventory');
+    for(const key of LIVE_EQUIPMENT_FIELDS){const v=source?.[key];if(v!==undefined){if(!bounded(v,key==='notes'?1000:120))throw new EquipmentError('invalid_inventory');details[key]=v;}}
+    const revision=typeof u.revision==='string'&&u.revision.length<=100?u.revision:'';
+    return {id:u.id,kind:u.kind,unitNumber:u.unitNumber,specs:u.specs,driverId:u.driverId,status:u.status,onLoad:u.onLoad,details,revision};
+  });
+  const drivers:CheckedDriver[]=role==='owner'?data.drivers.flatMap(raw=>{
+    const d=asObject(raw);
+    return d&&phase3Id(d.id)&&d.id!=='owner'&&requiredText(d.name,320)&&d.active!==false?[{id:d.id,name:d.name}]:[];
+  }):[];
+  return {role,driverId:expectedDriverId,units,drivers,canEdit:role==='owner'&&data.equipmentVersion===1};
+}
+export function liveEquipmentPayload(change:LiveEquipmentChange,snapshot:LiveEquipmentSnapshot):Record<string,unknown>{
+  if(snapshot.role!=='owner'||snapshot.driverId!=='owner')throw new EquipmentError('owner_required');
+  if(!snapshot.canEdit)throw new EquipmentError('backend_update_required');
+  const {draft,existing}=change;
+  const unitNumber=draft.unitNumber.trim(),specs=draft.specs.trim(),driverId=draft.driverId;
+  if(!unitNumber||unitNumber.length>20||specs.length>120||(draft.kind!=='truck'&&draft.kind!=='trailer'))throw new EquipmentError('invalid_fields');
+  if(existing){
+    const latest=snapshot.units.find(u=>u.id===existing.id);
+    if(!latest||!existing.revision||latest.revision!==existing.revision||latest.kind!==draft.kind)throw new EquipmentError('stale_equipment');
+  }
+  if(snapshot.units.some(u=>u.id!==existing?.id&&u.kind===draft.kind&&u.unitNumber.toLowerCase()===unitNumber.toLowerCase()))throw new EquipmentError('duplicate_unit');
+  if(driverId&&driverId!=='owner'&&driverId!==existing?.driverId&&!snapshot.drivers.some(d=>d.id===driverId))throw new EquipmentError('invalid_driver');
+  const detail:LiveEquipmentDetails={};
+  for(const key of LIVE_EQUIPMENT_FIELDS){
+    const value=draft.details[key];if(value===undefined)continue;
+    if(typeof value!=='string'||value.length>(key==='notes'?1000:120))throw new EquipmentError('invalid_fields');
+    detail[key]=value.trim();
+  }
+  return {action:existing?'editUnit':'addUnit',...(existing?{id:existing.id,expectedRevision:existing.revision}:{}),kind:draft.kind,unitNumber,specs,driverId,...detail};
+}
+export async function liveEquipment(input:LiveFleetInput,change?:LiveEquipmentChange,request:Requester=fetch):Promise<LiveEquipmentSnapshot>{
+  await checkLiveFleetConfig(input,request);
+  const snap=decodeLiveEquipment(await requestJson(request,fleetOrigin,'/api/fleet',input.identity.token,input.signal),input.identity,input.expectedDriverId);
+  if(!change)return snap;
+  const body=liveEquipmentPayload(change,snap);
+  if(input.signal?.aborted)throw new ConnectionError('backend-offline');
+  const url=fleetOrigin+'/api/fleet';
+  const response=await request(url,{method:'POST',body:JSON.stringify(body),signal:input.signal,credentials:'omit',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+input.identity.token,Accept:'application/json','Content-Type':'application/json'}});
+  if(response.redirected||(response.url&&response.url!==url))throw new ConnectionError('wrong-backend');
+  if(response.status===401||response.status===403)throw new ConnectionError('session-expired');
+  if(!response.ok)throw new EquipmentError(response.status===409?'stale_equipment':response.status===422?'invalid_fields':'save_unconfirmed');
+  const next=decodeLiveEquipment(await response.json(),input.identity,input.expectedDriverId);
+  const saved=next.units.find(u=>change.existing?u.id===change.existing.id:u.kind===change.draft.kind&&u.unitNumber===body.unitNumber);
+  if(!saved||saved.unitNumber!==body.unitNumber||saved.driverId!==body.driverId||saved.specs!==body.specs||!saved.revision||
+      LIVE_EQUIPMENT_FIELDS.some(key=>key in body&&(saved.details[key]??'')!==(['vin','plate','registrationState'].includes(key)?String(body[key]).toUpperCase():body[key])))throw new EquipmentError('save_unconfirmed');
+  return next;
+}
