@@ -1,7 +1,7 @@
 // EAS pre-install safety interlock. No network or automatic project creation.
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-export const approvedPilotOrigin='https://rork-hauldirect-g1u4lndms-roberts-projects-13dd17d9.vercel.app';
+export const approvedPilotOrigin='https://us-central1-hauldirect-16e5a.cloudfunctions.net';
 export function pilotBuildIssues(app,eas,env){
   const issues=[];
   const project=app.extra?.eas?.projectId,approved=env.HD_APPROVED_EAS_PROJECT_ID;
@@ -11,8 +11,9 @@ export function pilotBuildIssues(app,eas,env){
   const profiles=Object.keys(eas.build??{});
   if(profiles.length!==1||profiles[0]!=='hauldirect-pilot'||eas.build['hauldirect-pilot']?.distribution!=='internal'||eas.build['hauldirect-pilot']?.android?.buildType!=='apk'||eas.submit)issues.push('Only the internal HaulDirect pilot profile is permitted');
   if(env.EAS_BUILD_PROFILE!=='hauldirect-pilot')issues.push('Unexpected EAS build profile');
-  if(env.EXPO_PUBLIC_HAULDIRECT_PHASE4_API_ORIGIN!==approvedPilotOrigin||env.EXPO_PUBLIC_HAULDIRECT_PHASE5_API_ORIGIN!==approvedPilotOrigin)issues.push('Both evidence and communications must use the exact approved integrated preview');
-  if(env.EXPO_PUBLIC_HAULDIRECT_API_ORIGIN||env.EXPO_PUBLIC_HAULDIRECT_PHASE3_API_ORIGIN&&env.EXPO_PUBLIC_HAULDIRECT_PHASE3_API_ORIGIN!==approvedPilotOrigin)issues.push('Unapproved secondary backend configured');
+  if(eas.build['hauldirect-pilot']?.env?.EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT!=='1'||env.EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT!=='1')issues.push('The stable Firebase identity pilot must be explicitly selected');
+  if(['EXPO_PUBLIC_HAULDIRECT_API_ORIGIN','EXPO_PUBLIC_HAULDIRECT_PHASE3_API_ORIGIN','EXPO_PUBLIC_HAULDIRECT_PHASE4_API_ORIGIN','EXPO_PUBLIC_HAULDIRECT_PHASE5_API_ORIGIN'].some(k=>!!env[k]?.trim()))issues.push('Remove all obsolete Vercel preview origins: the Firebase pilot uses fixed HTTPS functions');
+  if(!Number.isInteger(app.android?.versionCode)||app.android.versionCode<13)issues.push('Use Android versionCode 13 or later for the corrected pilot APK');
   if(Object.keys(env).some(k=>/^(EXPO_PUBLIC_RORK_|VELOZ_)/i.test(k)&&env[k]))issues.push('Legacy runtime environment detected');
   return issues;
 }

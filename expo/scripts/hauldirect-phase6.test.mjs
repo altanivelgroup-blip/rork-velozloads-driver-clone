@@ -13,7 +13,7 @@ test('separate internal pilot profile; never references legacy or production rel
   assert.equal(eas.build['hauldirect-pilot'].ios.simulator,false);
   assert.equal(eas.submit,undefined);
   assert.doesNotMatch(JSON.stringify(eas),/veloz|rork|production|projectId|app-bundle/i);
-  assert.deepEqual(eas.build['hauldirect-pilot'].env,{APP_ENV:'preview'});
+  assert.deepEqual(eas.build['hauldirect-pilot'].env,{APP_ENV:'preview',EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT:'1'});
 });
 test('unique HaulDirect identifiers, no inherited EAS project, background location or push declarations',()=>{
   const app=JSON.parse(read('app.json')).expo;
@@ -26,7 +26,7 @@ test('unset Phase 5 preserves standalone checkpoints, mismatched/unapproved inte
   const pinned=APPROVED_PHASE5_PREVIEW_ORIGINS[0];assert.ok(APPROVED_PHASE4_PREVIEW_ORIGINS.includes(pinned));
   assert.equal(resolveIntegratedPreview(pinned,pinned),pinned);assert.equal(resolveIntegratedPreview(undefined,undefined),null);
   for(const pair of [[undefined,pinned],[APPROVED_PHASE4_PREVIEW_ORIGINS[0],pinned],[pinned,'https://rork-hauldirect.vercel.app'],['https://evil.invalid','https://evil.invalid'],[pinned,pinned+'/path']])assert.throws(()=>resolveIntegratedPreview(...pair),e=>e.code==='wrong-backend');
-  const app=read('hauldirect/ConnectionApp.tsx');assert.match(app,/if\(phase5ConfigurationInvalid\)\{setError/);assert.match(app,/disabled=\{busy\|\|phase5ConfigurationInvalid\}/);
+  const app=read('hauldirect/ConnectionApp.tsx');assert.match(app,/if\(phase5ConfigurationInvalid\)\{setError/);assert.match(app,/disabled=\{busy\|\|phase5ConfigurationInvalid\|\|firebasePilotConfigurationInvalid\}/);
 });
 test('aborted Phase 3/4 preflight cannot transmit credentials',async()=>{
   for(const [client,origin] of [[readPhase3Assignments,APPROVED_PHASE3_PREVIEW_ORIGINS[0]],[readPhase4Assignments,APPROVED_PHASE4_PREVIEW_ORIGINS[0]]]){
@@ -40,15 +40,15 @@ test('committed environment examples are blank and all application operations re
   assert.ok(env.every(x=>/^EXPO_PUBLIC_HAULDIRECT_[A-Z0-9_]+=$/.test(x)));
   const entry=read('hauldirect-entry.js');assert.match(entry,/import ConnectionApp from '.\/hauldirect\/ConnectionApp'/);assert.doesNotMatch(entry,/import .*expo-router\/entry|LocationTracking|Veloz/);
 });
-test('EAS interlock requires explicit project approval, exact preview, internal build and no legacy environment',async()=>{
+test('EAS interlock requires explicit project approval, stable Firebase pilot, internal build and no obsolete preview environment',async()=>{
   const {pilotBuildIssues,approvedPilotOrigin}=await import('./verify-hauldirect-pilot-build.mjs');
-  assert.equal(approvedPilotOrigin,APPROVED_PHASE5_PREVIEW_ORIGINS[0]);
+  assert.equal(approvedPilotOrigin,'https://us-central1-hauldirect-16e5a.cloudfunctions.net');
   const app=JSON.parse(read('app.json')).expo,eas=JSON.parse(read('eas.json'));
   assert.match(pilotBuildIssues(app,eas,{}).join(';'),/not been explicitly linked and approved/);
-  const project='11111111-2222-3333-4444-555555555555',linked={...app,extra:{eas:{projectId:project}}};
-  const env={EAS_BUILD_PROFILE:'hauldirect-pilot',HD_APPROVED_EAS_PROJECT_ID:project,EXPO_PUBLIC_HAULDIRECT_PHASE4_API_ORIGIN:approvedPilotOrigin,EXPO_PUBLIC_HAULDIRECT_PHASE5_API_ORIGIN:approvedPilotOrigin};
+  const project='11111111-2222-3333-4444-555555555555',linked={...app,android:{...app.android,versionCode:13},extra:{eas:{projectId:project}}};
+  const env={EAS_BUILD_PROFILE:'hauldirect-pilot',HD_APPROVED_EAS_PROJECT_ID:project,EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT:'1'};
   assert.deepEqual(pilotBuildIssues(linked,eas,env),[]);
-  for(const override of [{EAS_BUILD_PROFILE:'production'},{HD_APPROVED_EAS_PROJECT_ID:'other'},{EXPO_PUBLIC_HAULDIRECT_PHASE4_API_ORIGIN:'https://rork-hauldirect.vercel.app'},{EXPO_PUBLIC_RORK_FUNCTIONS_URL:'legacy'},{EXPO_PUBLIC_HAULDIRECT_API_ORIGIN:'https://rork-hauldirect.vercel.app'}])assert.notEqual(pilotBuildIssues(linked,eas,{...env,...override}).length,0);
+  for(const override of [{EAS_BUILD_PROFILE:'production'},{EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT:'0'},{HD_APPROVED_EAS_PROJECT_ID:'other'},{EXPO_PUBLIC_HAULDIRECT_PHASE4_API_ORIGIN:'https://rork-hauldirect.vercel.app'},{EXPO_PUBLIC_RORK_FUNCTIONS_URL:'legacy'},{EXPO_PUBLIC_HAULDIRECT_API_ORIGIN:'https://rork-hauldirect.vercel.app'}])assert.notEqual(pilotBuildIssues(linked,eas,{...env,...override}).length,0);
   assert.equal(JSON.parse(read('package.json')).scripts['eas-build-pre-install'],'node scripts/verify-hauldirect-pilot-build.mjs');
 });
 test('dynamic Expo config can no longer switch the clone into the old signature-test app',async()=>{
@@ -59,4 +59,25 @@ test('dynamic Expo config can no longer switch the clone into the old signature-
   try{delete process.env.VELOZ_SIGNATURE_TEST;assert.equal(configure({config}),config);process.env.VELOZ_SIGNATURE_TEST='1';assert.throws(()=>configure({config}),/Legacy runtime/);}
   finally{if(old===undefined)delete process.env.VELOZ_SIGNATURE_TEST;else process.env.VELOZ_SIGNATURE_TEST=old;}
   assert.throws(()=>configure({config:{...config,slug:'other'}}),/identity mismatch/);
+});
+
+
+test('stable Firebase driver identity and assignment functions use only scoped bearer-auth GETs', async () => {
+  const {verifyFirebaseDriverIdentity,readFirebaseDriverAssignments,HAULDIRECT_DRIVER_FUNCTIONS}=await import('../hauldirect/connection.ts');
+  const driver={id:'driver-a',uid:identity.uid,email:identity.email,name:'TEST Driver',active:true};
+  const response={ok:true,version:1,mode:'identity_only_pilot',projectId:HAULDIRECT_PROJECT_ID,role:'driver',operationsEnabled:false,driver};
+  const calls=[];
+  const request=async(url,init)=>{calls.push({url,init});return Response.json(url.endsWith('hauldirectDriverIdentity')?response:{ok:true,version:1,mode:'phase3_read_only',projectId:HAULDIRECT_PROJECT_ID,driver,assignments:[]});};
+  const checked=await verifyFirebaseDriverIdentity({identity},request);
+  assert.deepEqual(checked,{id:driver.id,name:driver.name});
+  assert.deepEqual(await readFirebaseDriverAssignments({identity},checked,request),{driver:checked,assignments:[]});
+  assert.deepEqual(calls.map(c=>c.url),[HAULDIRECT_DRIVER_FUNCTIONS+'/hauldirectDriverIdentity',HAULDIRECT_DRIVER_FUNCTIONS+'/hauldirectDriverAssignments']);
+  assert.ok(calls.every(c=>c.init.method==='GET'&&c.init.headers.Authorization==='Bearer never-transmit'));
+  for(const bad of [{...response,operationsEnabled:true},{...response,projectId:'veloz-os'},{...response,driver:{...driver,uid:'foreign'}},{...response,driver:{...driver,active:false}}]) {
+    await assert.rejects(verifyFirebaseDriverIdentity({identity},async()=>Response.json(bad)),e=>e.code==='invalid-profile');
+  }
+  await assert.rejects(readFirebaseDriverAssignments({identity},checked,async()=>Response.json({ok:false,code:'pilot_disabled'},{status:404})),e=>e.code==='backend-offline');
+  const screen=read('hauldirect/ConnectionApp.tsx');
+  assert.match(screen,/driver = await checkFirebasePilotIdentity\(identity\)/);
+  assert.match(screen,/catch \{ setError\(assignmentUnavailable\); \}/);
 });

@@ -10,31 +10,48 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { AppearanceText as Text } from '../components/AppearanceText';
 import { ActionButton, Card, Hero, Screen, getUiStyles } from '../components/ui';
 import { getHaulDirectAuth, readHaulDirectIdentity } from './firebase-auth';
-import { ConnectionError, normalizeEmail, verifyDriverProfile, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
+import { ConnectionError, normalizeEmail, verifyDriverProfile, verifyFirebaseDriverIdentity, readFirebaseDriverAssignments, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
 import AssignmentBoard from './AssignmentBoard';
 import Phase4Board from './Phase4Board';
 import Phase5Board from './Phase5Board';
 
+const firebasePilot = process.env.EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT === '1';
 const apiOrigin = process.env.EXPO_PUBLIC_HAULDIRECT_API_ORIGIN;
 const phase3Origin = process.env.EXPO_PUBLIC_HAULDIRECT_PHASE3_API_ORIGIN;
-const phase3Enabled = Boolean(phase3Origin?.trim());
+const phase3Enabled = !firebasePilot && Boolean(phase3Origin?.trim());
 const phase4Origin = process.env.EXPO_PUBLIC_HAULDIRECT_PHASE4_API_ORIGIN;
-const phase4Enabled = Boolean(phase4Origin?.trim());
+const phase4Enabled = !firebasePilot && Boolean(phase4Origin?.trim());
 const configuredPhase5Origin=process.env.EXPO_PUBLIC_HAULDIRECT_PHASE5_API_ORIGIN;
 let phase5Origin:string|null=null,phase5ConfigurationInvalid=false;
-try{phase5Origin=resolveIntegratedPreview(phase4Origin,configuredPhase5Origin);}catch{phase5ConfigurationInvalid=true;}
+try{phase5Origin=firebasePilot?null:resolveIntegratedPreview(phase4Origin,configuredPhase5Origin);}catch{phase5ConfigurationInvalid=true;}
+const firebasePilotConfigurationInvalid = firebasePilot && [apiOrigin,phase3Origin,phase4Origin,configuredPhase5Origin].some(v=>!!v?.trim());
 const phase5Enabled=!!phase5Origin;
-const pilotEnabled = phase3Enabled || phase4Enabled;
+const pilotEnabled = firebasePilot || phase3Enabled || phase4Enabled;
 type PilotSnapshot = Phase3Snapshot | Phase4Snapshot;
 
 type Session = { uid: string; email: string; driver: CheckedDriver | null; pilot: PilotSnapshot | null };
-async function fetchPilot(identity: AuthIdentity): Promise<PilotSnapshot> {
+async function fetchPilot(identity: AuthIdentity, verifiedDriver?: CheckedDriver): Promise<PilotSnapshot> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 15_000);
-  try { return phase4Enabled ? await readPhase4Assignments({ apiOrigin:phase4Origin, identity, signal:abort.signal }) : await readPhase3Assignments({ apiOrigin: phase3Origin, identity, signal: abort.signal }); }
+  try {
+    if (firebasePilot) {
+      if (!verifiedDriver) throw new ConnectionError('invalid-profile');
+      return await readFirebaseDriverAssignments({identity,signal:abort.signal},verifiedDriver);
+    }
+    return phase4Enabled ? await readPhase4Assignments({ apiOrigin:phase4Origin, identity, signal:abort.signal }) : await readPhase3Assignments({ apiOrigin: phase3Origin, identity, signal: abort.signal }); }
   finally { clearTimeout(timer); }
 }
 type Message = { en: string; es: string };
+async function checkFirebasePilotIdentity(identity: AuthIdentity): Promise<CheckedDriver> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 15_000);
+  try { return await verifyFirebaseDriverIdentity({identity,signal:abort.signal}); }
+  finally { clearTimeout(timer); }
+}
+const assignmentUnavailable: Message = {
+  en: 'Signed in. The assigned shipments service is not available or could not be verified. No shipments are shown; retry when it is connected.',
+  es: 'Sesión iniciada. El servicio de envíos asignados no está disponible o no se pudo verificar. No se muestran envíos; vuelve a intentar cuando esté conectado.',
+};
 function connectionMessage(error: unknown): Message {
   const code = error instanceof ConnectionError ? error.code : (error as { code?: string } | null)?.code;
   switch (code) {
@@ -120,6 +137,7 @@ function ConnectionScreen() {
 
   async function onSignIn() {
     if (running.current) return;
+    if(firebasePilotConfigurationInvalid){setError({en:'This build has obsolete preview settings. Use the HaulDirect Firebase pilot build.',es:'Esta compilación tiene una configuración de vista previa obsoleta. Usa la compilación de Firebase de HaulDirect.'});return;}
     if(phase5ConfigurationInvalid){setError({en:'Integrated test preview configuration is invalid. Sign-in is disabled.',es:'La configuración de prueba integrada no es válida. Inicio de sesión deshabilitado.'});return;}
     setError(null);
     setCapture(false);
@@ -136,7 +154,14 @@ function ConnectionScreen() {
       const identity = await readHaulDirectIdentity(credential.user);
       let driver: CheckedDriver | null = null;
       let pilot: PilotSnapshot | null = null;
-      if (pilotEnabled) {
+      if (firebasePilot) {
+        // Sign-in and driver authorization are independent from shipments.
+        driver = await checkFirebasePilotIdentity(identity);
+        if (getHaulDirectAuth().currentUser?.uid !== identity.uid) throw new ConnectionError('session-expired');
+        try { pilot = await fetchPilot(identity, driver); }
+        catch { setError(assignmentUnavailable); }
+        if (getHaulDirectAuth().currentUser?.uid !== identity.uid) throw new ConnectionError('session-expired');
+      } else if (pilotEnabled) {
         pilot = await fetchPilot(identity);
         driver = pilot.driver;
       } else if ((apiOrigin ?? '').trim()) {
@@ -167,11 +192,27 @@ function ConnectionScreen() {
       const user=getHaulDirectAuth().currentUser;
       if(!user || user.uid!==session.uid) throw new ConnectionError('session-expired');
       const identity=await readHaulDirectIdentity(user);
-      const pilot=await fetchPilot(identity);
-      if (pilot.driver.id!==session.driver.id || getHaulDirectAuth().currentUser?.uid!==session.uid)
-        throw new ConnectionError('identity-mismatch');
-      if (foreground.current) setSession(current=>current?.uid===identity.uid?{...current,driver:pilot.driver,pilot}:null);
-      setError(null);
+      if (firebasePilot) {
+        // Recheck revocation and active driver status before every assignment read.
+        const driver = await checkFirebasePilotIdentity(identity);
+        if (driver.id !== session.driver.id || getHaulDirectAuth().currentUser?.uid !== session.uid) throw new ConnectionError('identity-mismatch');
+        try {
+          const pilot=await fetchPilot(identity,driver);
+          if (getHaulDirectAuth().currentUser?.uid !== session.uid) throw new ConnectionError('session-expired');
+          if (foreground.current) setSession(current=>current?.uid===identity.uid?{...current,driver,pilot}:null);
+          setError(null);
+        } catch {
+          if (getHaulDirectAuth().currentUser?.uid !== session.uid) throw new ConnectionError('session-expired');
+          setSession(current=>current?.uid===identity.uid?{...current,driver,pilot:null}:null);
+          setError(assignmentUnavailable);
+        }
+      } else {
+        const pilot=await fetchPilot(identity);
+        if (pilot.driver.id!==session.driver.id || getHaulDirectAuth().currentUser?.uid!==session.uid)
+          throw new ConnectionError('identity-mismatch');
+        if (foreground.current) setSession(current=>current?.uid===identity.uid?{...current,driver:pilot.driver,pilot}:null);
+        setError(null);
+      }
     } catch(err) {
       setSession(null);
       setError(connectionMessage(err));
@@ -260,7 +301,7 @@ function ConnectionScreen() {
           />
           <Card>
             <Text style={{ color: palette.yellow, fontWeight: '900', marginBottom: 12 }}>
-              {phase4Enabled?tr('PHASE 4 EVIDENCE PILOT','PRUEBA DE EVIDENCIA FASE 4'):phase3Enabled ? tr('PHASE 3 DRIVER PILOT','PRUEBA DE CONDUCTOR FASE 3') : tr('CONNECTION TEST ONLY', 'SOLO PRUEBA DE CONEXIÓN')}
+              {firebasePilot?tr('FIREBASE DRIVER PILOT','PRUEBA DE CONDUCTOR FIREBASE'):phase4Enabled?tr('PHASE 4 EVIDENCE PILOT','PRUEBA DE EVIDENCIA FASE 4'):phase3Enabled ? tr('PHASE 3 DRIVER PILOT','PRUEBA DE CONDUCTOR FASE 3') : tr('CONNECTION TEST ONLY', 'SOLO PRUEBA DE CONEXIÓN')}
             </Text>
             {session ? (
               <>
@@ -284,13 +325,14 @@ function ConnectionScreen() {
                   value={password} onChangeText={setPassword} secureTextEntry editable={!busy}
                   style={input} placeholderTextColor={palette.muted} />
                 <ActionButton label={busy ? tr('Signing in…', 'Iniciando sesión…') : tr('Sign in', 'Iniciar sesión')}
-                  tone="blue" disabled={busy||phase5ConfigurationInvalid} onPress={onSignIn} />
+                  tone="blue" disabled={busy||phase5ConfigurationInvalid||firebasePilotConfigurationInvalid} onPress={onSignIn} />
                 <Text style={{ color: palette.muted, marginTop: 12 }}>
                   {tr('Use a dedicated test driver account created by your HaulDirect operator.',
                     'Usa una cuenta de conductor de prueba creada por tu operador de HaulDirect.')}
                 </Text>
               </>
             )}
+            {firebasePilotConfigurationInvalid && <Text accessibilityRole="alert" style={{color:palette.red,marginTop:12,fontWeight:'800'}}>{tr('Obsolete preview settings: use the corrected Firebase pilot build.','Configuración antigua: usa la compilación de Firebase corregida.')}</Text>}
             {phase5ConfigurationInvalid && <Text accessibilityRole="alert" style={{color:palette.red,marginTop:12,fontWeight:'800'}}>{tr('Integrated test preview configuration is invalid. Sign-in is disabled.','La configuración de prueba integrada no es válida. Inicio de sesión deshabilitado.')}</Text>}
             {error && <Text accessibilityRole="alert" style={{ color: palette.red, marginTop: 12, fontWeight: '800' }}>{error[language]}</Text>}
             {busy && <ActivityIndicator color={palette.blue} style={{ marginTop: 12 }} />}
@@ -299,7 +341,7 @@ function ConnectionScreen() {
             snapshot={isForeground&&session.pilot&&'mode' in session.pilot&&session.pilot.mode==='phase4'?session.pilot:null}
             busy={busy||!isForeground} onRefresh={()=>void refreshPilot()} onCaptureChange={setCapture}
             onAdvance={onAdvance} onEvidence={onEvidence} onDocument={onDocument} isSessionActive={activeSession}/>
-            :phase3Enabled && session?.driver && <AssignmentBoard snapshot={isForeground ? session.pilot : null} busy={busy || !isForeground} onRefresh={()=>void refreshPilot()} />}
+            :(firebasePilot || phase3Enabled) && session?.driver && <AssignmentBoard snapshot={isForeground ? session.pilot : null} busy={busy || !isForeground} onRefresh={()=>void refreshPilot()} />}
           {phase5Enabled&&phase5Origin&&session?.driver&&<Phase5Board key={session.uid+':'+session.driver.id} uid={session.uid} driverId={session.driver.id} apiOrigin={phase5Origin} foreground={isForeground} blocked={capturing} isSessionActive={activeSession}/>}
           <Card>
             <Text style={{ color: palette.ink, fontWeight: '900', marginBottom: 6 }}>{tr('Operational controls locked', 'Controles operativos bloqueados')}</Text>

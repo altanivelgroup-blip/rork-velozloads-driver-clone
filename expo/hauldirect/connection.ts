@@ -225,6 +225,38 @@ export function decodePhase3Snapshot(value: unknown, identity: AuthIdentity): Ph
   return { driver:{id:driverId,name:driver.name}, assignments };
 }
 
+// Stable, independently deployed HaulDirect-only Firebase HTTPS services.
+// Never use a Vercel preview or caller-controlled URL for these credentials.
+export const HAULDIRECT_DRIVER_FUNCTIONS = 'https://us-central1-hauldirect-16e5a.cloudfunctions.net';
+type FirebasePilotInput = { identity: AuthIdentity; signal?: AbortSignal };
+
+export async function verifyFirebaseDriverIdentity(input: FirebasePilotInput, request: Requester = fetch): Promise<CheckedDriver> {
+  assertHaulDirectIdentity(input.identity);
+  if (input.signal?.aborted) throw new ConnectionError('backend-offline');
+  const body = await requestJson(request, HAULDIRECT_DRIVER_FUNCTIONS, '/hauldirectDriverIdentity', input.identity.token, input.signal);
+  const driver = asObject(body.driver);
+  if (body.ok !== true || body.version !== 1 || body.mode !== 'identity_only_pilot' ||
+      body.projectId !== HAULDIRECT_PROJECT_ID || body.role !== 'driver' || body.operationsEnabled !== false ||
+      !driver || driver.active !== true || driver.uid !== input.identity.uid ||
+      normalizeEmail(driver.email) !== normalizeEmail(input.identity.email) ||
+      !phase3Id(driver.id) || driver.id === 'owner' || !requiredText(driver.name,120) || !driver.name.startsWith('TEST')) {
+    throw new ConnectionError('invalid-profile');
+  }
+  return { id: driver.id, name: driver.name };
+}
+
+export async function readFirebaseDriverAssignments(
+  input: FirebasePilotInput, verifiedDriver: CheckedDriver, request: Requester = fetch,
+): Promise<Phase3Snapshot> {
+  assertHaulDirectIdentity(input.identity);
+  if (input.signal?.aborted) throw new ConnectionError('backend-offline');
+  if (!phase3Id(verifiedDriver.id) || verifiedDriver.id === 'owner' || !requiredText(verifiedDriver.name,120)) throw new ConnectionError('invalid-profile');
+  const body = await requestJson(request, HAULDIRECT_DRIVER_FUNCTIONS, '/hauldirectDriverAssignments', input.identity.token, input.signal);
+  const snapshot = decodePhase3Snapshot(body, input.identity);
+  if (snapshot.driver.id !== verifiedDriver.id) throw new ConnectionError('identity-mismatch');
+  return snapshot;
+}
+
 /** Only authenticated GET requests after the exact preview confirms the project.
  * No owner/fleet endpoint and no legacy marketplace or operational mutations. */
 export async function readPhase3Assignments(

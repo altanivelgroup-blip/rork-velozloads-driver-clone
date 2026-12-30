@@ -1,3 +1,15 @@
+# HaulDirect Driver — corrected Firebase pilot (current APK build instructions)
+
+The installed version-code 12 APK is pinned to an immutable Vercel preview whose public config now returns demo mode and no Firebase connection. That preview is no longer a supported Android build target. The corrected internal build uses Firebase Email/Password on HaulDirect and the fixed HTTPS functions `hauldirectDriverIdentity` and `hauldirectDriverAssignments` in `us-central1-hauldirect-16e5a`. Identity is checked independently; if the assignment endpoint is unavailable, no assignments are shown and the verified driver remains signed in. No writes, evidence captures, messages, GPS, payments or SOS are enabled in this read-only pilot.
+
+- Live identity service separately verified reachable; the assignment function is not released at this checkpoint. Device sign-in and live assignment verification are still pending.
+- Keep the existing dedicated EAS project `d11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b` in the owner's local linked checkout. Do not link the Veloz app or replace existing credentials.
+- Set Android versionCode to 13 or later in the linked local app.json without changing its EAS ID. The internal `hauldirect-pilot` profile sets `EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT=1` and the approved dedicated EAS project ID for the remote build guard.
+- Remove obsolete `EXPO_PUBLIC_HAULDIRECT_API_ORIGIN` and PHASE3/PHASE4/PHASE5 origins from the environment and .env files, including any stored EAS variables for this HaulDirect project. Refuse inherited Veloz/Rork configuration. Do not include secrets or Admin service-account keys in the app.
+- Only one internal APK build when explicitly approved. Run the pre-install guard with the correct linked project, current profile and Firebase-pilot flag. Do not submit to a store. No new backend or production deployment is authorized by this source update.
+
+## Historical Phase 6 checkpoint (do not use its old preview build instructions)
+
 # Phase 6 — HaulDirect Driver isolated build and integration handoff
 
 Stacked on Driver PR #4 (e38a19b9c3659bb86a76217303786f010139c1b8). The matching backend is HaulDirect PR #12, commit 7cd694cef939addb195a55890c084e0275833d6f. Vercel deployment dpl_3H6CvgoyvTmKxbz48uqrgkexMDVc is independently verified READY with target null (preview), URL https://rork-hauldirect-g1u4lndms-roberts-projects-13dd17d9.vercel.app. The Phase 3/4/5 clients only accept exact approved pins; the integrated Phase 5 screen and internal build require the exact same Phase 6 evidence and messaging origin. Canceling preflight prevents a subsequent credential-bearing call. No config flag enabled here; no actual connected authentication or native runtime exercised.
