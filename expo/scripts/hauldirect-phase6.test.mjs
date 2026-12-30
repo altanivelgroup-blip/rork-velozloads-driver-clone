@@ -418,3 +418,51 @@ test('field message center is independently mounted and does not use pilot or GP
  assert.match(ui,/liveMessageClient\.mutate/);
  assert.doesNotMatch(ui,/phase5Client|expo-location|veloz-os|firebase\/firestore/);
 });
+
+import {decodeLiveTracking,validLiveGpsPoint,liveTrackingClient} from '../hauldirect/connection.ts';
+const gpsInput={identity,expectedDriverId:'d1'};
+const gpsRow={source:'fleet',id:'load1',key:'fleet:load1',assignmentId:'d1',reference:'FL-12',vehicle:'Cargo',status:'en_route',canShare:true,sharing:false,leaseExpiresAt:0};
+const gpsSnapshot={version:1,role:'driver',driverId:'d1',rows:[gpsRow]};
+const gpsSession='12345678-1234-4abc-8abc-123456789abc';
+const gpsPoint={lat:36.123,lng:-115.123,timestampMs:Date.now(),speedMph:0,headingDegrees:90};
+const gpsAck=(action,extra={})=>({version:1,ok:true,action,session:gpsSession,source:'fleet',id:'load1',assignmentId:'d1',applied:true,expiresAt:action==='stop'?0:Date.now()+120000,timestampMs:action==='location'?gpsPoint.timestampMs:null,...extra});
+test('live GPS accepts only shareable current driver assignments and verified actor',()=>{
+ assert.equal(decodeLiveTracking(gpsSnapshot,gpsInput)[0].id,'load1');
+ assert.deepEqual(decodeLiveTracking({...gpsSnapshot,rows:[{...gpsRow,canShare:false,status:'booked'}]},gpsInput),[]);
+ for(const value of [{...gpsSnapshot,version:undefined},{...gpsSnapshot,driverId:'other'},{...gpsSnapshot,rows:[{...gpsRow,assignmentId:'other'}]},{...gpsSnapshot,rows:[{...gpsRow,status:'booked'}]},{...gpsSnapshot,rows:[gpsRow,gpsRow]}])assert.throws(()=>decodeLiveTracking(value,gpsInput));
+ const owner={identity,expectedDriverId:'owner'},ownerRows=[{...gpsRow,canShare:false},{...gpsRow,id:'load2',key:'fleet:load2',assignmentId:'owner'}];
+ assert.equal(decodeLiveTracking({version:1,role:'owner',driverId:'owner',rows:ownerRows},owner)[0].id,'load2');
+});
+test('live GPS validates current coordinates without inventing speed or heading',()=>{
+ assert.equal(validLiveGpsPoint(gpsPoint),true);
+ for(const p of [{...gpsPoint,lat:91},{...gpsPoint,lng:-181},{...gpsPoint,lat:0,lng:0},{...gpsPoint,timestampMs:Date.now()-130000},{...gpsPoint,speedMph:-1},{...gpsPoint,headingDegrees:360}])assert.equal(validLiveGpsPoint(p),false);
+ assert.equal(validLiveGpsPoint({...gpsPoint,speedMph:undefined,headingDegrees:undefined}),true);
+});
+test('native starts, writes and stops the actual shipment GPS endpoint with matching receipts',async()=>{
+ for(const action of [{action:'start'},{action:'location',...gpsPoint},{action:'stop'}]){
+  const m=responses(live,gpsAck(action.action));
+  const result=await liveTrackingClient.command(gpsInput,gpsRow,gpsSession,action,m.request);
+  assert.equal(result.applied,true);
+  assert.equal(m.calls[0].init.headers.Authorization,undefined);
+  assert.equal(m.calls[1].url,'https://rork-hauldirect.vercel.app/api/fleet/tracking');
+  assert.equal(m.calls[1].init.headers.Authorization,'Bearer '+identity.token);
+  assert.deepEqual(JSON.parse(m.calls[1].init.body),{source:'fleet',id:'load1',session:gpsSession,...action});
+ }
+});
+test('GPS refuses old backend, invalid points, foreign assignments and unconfirmed or stale writes',async()=>{
+ const invalid=responses();
+ await assert.rejects(liveTrackingClient.command(gpsInput,{...gpsRow,assignmentId:'other'},gpsSession,{action:'start'},invalid.request));assert.equal(invalid.calls.length,0);
+ await assert.rejects(liveTrackingClient.command(gpsInput,gpsRow,gpsSession,{action:'location',...gpsPoint,lat:99},invalid.request));assert.equal(invalid.calls.length,0);
+ for(const ack of [gpsAck('location',{applied:false}),gpsAck('location',{timestampMs:1}),gpsAck('location',{session:'foreign'}),{ok:true}]){
+  const m=responses(live,ack);await assert.rejects(liveTrackingClient.command(gpsInput,gpsRow,gpsSession,{action:'location',...gpsPoint},m.request));
+ }
+ const stale=responses(live,new Response('{}',{status:409}));
+ await assert.rejects(liveTrackingClient.command(gpsInput,gpsRow,gpsSession,{action:'location',...gpsPoint},stale.request),e=>e.code==='tracking_session_ended');
+});
+test('tracking stays foreground-only and uses actual live GPS client rather than pilot or SOS',()=>{
+ const app=read('hauldirect/ConnectionApp.tsx'),ui=read('hauldirect/LiveTrackingBoard.tsx');
+ assert.match(app,/field&&session\?\.driver&&<LiveTrackingBoard/);
+ assert.match(ui,/requestForegroundPermissionsAsync/);assert.match(ui,/getCurrentPositionAsync/);
+ assert.match(ui,/job\.current\?\.abort\(\)/);assert.match(ui,/liveTrackingClient\.command/);
+ assert.doesNotMatch(ui,/phase5Client|startLocationUpdatesAsync|TaskManager|veloz-os|SOS/);
+});

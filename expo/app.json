@@ -24,7 +24,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "HaulDirect uses the camera to capture assigned shipment pickup and delivery evidence.",
         "NSPhotoLibraryUsageDescription": "HaulDirect uses shipment evidence images only for authorized shipments.",
-        "NSLocationWhenInUseUsageDescription": "HaulDirect shares your location with your assigned dispatcher only when you explicitly start the foreground test tracking session.",
+        "NSLocationWhenInUseUsageDescription": "HaulDirect shares your location with your assigned dispatcher only when you explicitly start the foreground shipment tracking session.",
         "NSPhotoLibraryAddUsageDescription": "HaulDirect handles shipment evidence and documents on this device.",
         "LSApplicationQueriesSchemes": [
           "comgooglemaps",
@@ -67,7 +67,7 @@
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": false,
-          "locationWhenInUsePermission": "HaulDirect shares your location with your assigned dispatcher only when you explicitly start the foreground test tracking session.",
+          "locationWhenInUsePermission": "HaulDirect shares your location with your assigned dispatcher only when you explicitly start the foreground shipment tracking session.",
           "locationAlwaysPermission": false
         }
       ],
@@ -75,7 +75,7 @@
         "expo-image-picker",
         {
           "photosPermission": false,
-          "cameraPermission": "HaulDirect uses the camera to capture test pickup and delivery evidence.",
+          "cameraPermission": "HaulDirect uses the camera to capture pickup and delivery evidence.",
           "microphonePermission": false
         }
       ]

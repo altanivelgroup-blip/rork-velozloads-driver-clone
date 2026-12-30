@@ -16,6 +16,7 @@ import Phase4Board from './Phase4Board';
 import Phase5Board from './Phase5Board';
 import EquipmentProfile from './EquipmentProfile';
 import LiveMessageCenter from './LiveMessageCenter';
+import LiveTrackingBoard from './LiveTrackingBoard';
 
 const field = process.env.EXPO_PUBLIC_HAULDIRECT_FIELD === '1';
 const firebasePilot = process.env.EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT === '1';
@@ -414,6 +415,7 @@ function ConnectionScreen() {
             busy={busy||!isForeground} onRefresh={()=>void refreshPilot()} onCaptureChange={setCapture}
             onAdvance={onAdvance} onEvidence={onEvidence} onDocument={onDocument} onConfirmEvidence={field?onConfirmEvidence:undefined} onReviewPhoto={field?onReviewPhoto:undefined} isSessionActive={activeSession}/>
             :(firebasePilot || phase3Enabled) && session?.driver && <AssignmentBoard snapshot={isForeground ? session.pilot : null} busy={busy || !isForeground} onRefresh={()=>void refreshPilot()} />}
+          {field&&session?.driver&&<LiveTrackingBoard key={session.uid+':'+session.driver.id} uid={session.uid} driverId={session.driver.id} foreground={isForeground} isSessionActive={activeSession}/>}
           {phase5Enabled&&phase5Origin&&session?.driver&&<Phase5Board key={session.uid+':'+session.driver.id} uid={session.uid} driverId={session.driver.id} apiOrigin={phase5Origin} foreground={isForeground} blocked={capturing} isSessionActive={activeSession}/>}
           {!field && <Card>
             <Text style={{ color: palette.ink, fontWeight: '900', marginBottom: 6 }}>{tr('Operational controls locked', 'Controles operativos bloqueados')}</Text>

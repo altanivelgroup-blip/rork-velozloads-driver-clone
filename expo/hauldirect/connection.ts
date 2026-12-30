@@ -890,3 +890,73 @@ export const liveMessageClient={
     return next;
   }
 };
+
+
+// Live tracking: the field app writes only the HaulDirect liveTracking API.
+export type LiveTrackingRow={source:'fleet'|'request';id:string;key:string;assignmentId:string;reference:string;vehicle:string;status:string;sharing:boolean;leaseExpiresAt:number};
+export type LiveGpsPoint={lat:number;lng:number;timestampMs:number;speedMph?:number;headingDegrees?:number};
+export type LiveGpsAction={action:'start'|'stop'}|({action:'location'}&LiveGpsPoint);
+export type LiveGpsReceipt={version:1;ok:true;action:'start'|'stop'|'location';session:string;source:'fleet'|'request';id:string;assignmentId:string;applied:boolean;expiresAt:number;timestampMs:number|null};
+export class LiveGpsError extends Error{
+  readonly code:string;
+  constructor(code:string){super(code);this.code=code;this.name='HaulDirectLiveGpsError';}
+}
+const gpsPath='/api/fleet/tracking';
+const gpsActor=(source:'fleet'|'request',input:LiveFleetInput)=>input.expectedDriverId==='owner'?(source==='fleet'?'owner':'owner:'+normalizeEmail(input.identity.email)):input.expectedDriverId;
+const gpsStage=(source:'fleet'|'request',status:unknown)=>source==='fleet'?status==='en_route'||status==='in_transit':status==='confirmed'||status==='picked_up'||status==='in_transit';
+export function validLiveGpsPoint(point:unknown,now=Date.now()):point is LiveGpsPoint{
+  const p=asObject(point);
+  return !!p&&p5Number(p.lat,-90,90)&&p5Number(p.lng,-180,180)&&!(p.lat===0&&p.lng===0)&&p5Number(p.timestampMs,now-120000,now+60000)&&
+    (p.speedMph===undefined||p5Number(p.speedMph,0,200))&&(p.headingDegrees===undefined||p5Number(p.headingDegrees,0,359.999999));
+}
+function checkedGpsRow(raw:unknown,input:LiveFleetInput,allowStopped=false):LiveTrackingRow{
+  const r=asObject(raw);
+  if(!r||(r.source!=='fleet'&&r.source!=='request')||!phase3Id(r.id)||r.key!==r.source+':'+r.id||
+     r.assignmentId!==gpsActor(r.source,input)||!requiredText(r.reference,128)||!bounded(r.vehicle,500)||
+     !requiredText(r.status,40)||(!allowStopped&&!gpsStage(r.source,r.status))||typeof r.sharing!=='boolean'||
+     !p5Number(r.leaseExpiresAt,0,Number.MAX_SAFE_INTEGER))throw new LiveGpsError('invalid_tracking');
+  return {source:r.source,id:r.id,key:r.key,assignmentId:r.assignmentId,reference:r.reference,vehicle:r.vehicle,status:r.status,sharing:r.sharing,leaseExpiresAt:r.leaseExpiresAt};
+}
+export function decodeLiveTracking(raw:unknown,input:LiveFleetInput):LiveTrackingRow[]{
+  assertHaulDirectIdentity(input.identity);
+  const body=asObject(raw),role=input.expectedDriverId==='owner'?'owner':'driver';
+  if(!body||body.version!==1||body.role!==role||body.driverId!==input.expectedDriverId||!Array.isArray(body.rows)||body.rows.length>2000)throw new ConnectionError('identity-mismatch');
+  const seen=new Set<string>(),out:LiveTrackingRow[]=[];
+  for(const value of body.rows){
+    const r=asObject(value);
+    if(!r||(r.source!=='fleet'&&r.source!=='request')||!phase3Id(r.id)||r.key!==r.source+':'+r.id||seen.has(r.key)||typeof r.canShare!=='boolean')throw new LiveGpsError('invalid_tracking');
+    seen.add(r.key);
+    if(role==='driver'&&r.assignmentId!==input.expectedDriverId)throw new ConnectionError('identity-mismatch');
+    if(r.canShare)out.push(checkedGpsRow(r,input));
+  }
+  return out;
+}
+export const liveTrackingClient={
+  async list(input:LiveFleetInput,request:Requester=fetch){
+    await checkLiveFleetConfig(input,request);
+    if(input.signal?.aborted)throw new ConnectionError('backend-offline');
+    return decodeLiveTracking(await requestJson(request,fleetOrigin,gpsPath,input.identity.token,input.signal),input);
+  },
+  async command(input:LiveFleetInput,row:LiveTrackingRow,session:string,action:LiveGpsAction,request:Requester=fetch):Promise<LiveGpsReceipt>{
+    assertHaulDirectIdentity(input.identity);
+    const r=checkedGpsRow(row,input,action.action==='stop');
+    if(!noncePattern.test(session)||(action.action!=='start'&&action.action!=='stop'&&action.action!=='location')||
+       (action.action==='location'&&!validLiveGpsPoint(action)))throw new LiveGpsError('invalid_tracking');
+    await checkLiveFleetConfig(input,request);
+    if(input.signal?.aborted)throw new ConnectionError('backend-offline');
+    const payload={source:r.source,id:r.id,session,action:action.action,...(action.action==='location'?{lat:action.lat,lng:action.lng,timestampMs:action.timestampMs,speedMph:action.speedMph,headingDegrees:action.headingDegrees}:{})};
+    const url=fleetOrigin+gpsPath;let res:Response;
+    try{res=await request(url,{method:'POST',headers:{Authorization:'Bearer '+input.identity.token,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify(payload),signal:input.signal,credentials:'omit',redirect:'error',cache:'no-store'});}catch{throw new ConnectionError('backend-offline');}
+    if(res.redirected||(res.url&&res.url!==url))throw new ConnectionError('wrong-backend');
+    if(res.status===401)throw new ConnectionError('session-expired');
+    if(res.status===403||res.status===409)throw new LiveGpsError('tracking_session_ended');
+    if(!res.ok)throw new LiveGpsError('tracking_unavailable');
+    const a=asObject(await res.json());
+    if(!a||a.version!==1||a.ok!==true||a.action!==action.action||a.session!==session||a.source!==r.source||a.id!==r.id||a.assignmentId!==r.assignmentId||
+       typeof a.applied!=='boolean'||!p5Number(a.expiresAt,0,Number.MAX_SAFE_INTEGER)||!(a.timestampMs===null||p5Number(a.timestampMs,1,Number.MAX_SAFE_INTEGER)))throw new LiveGpsError('tracking_unconfirmed');
+    if(action.action==='start'&&(!a.applied||a.expiresAt<=0))throw new LiveGpsError('tracking_unconfirmed');
+    if(action.action==='location'&&(!a.applied||a.timestampMs!==action.timestampMs||a.expiresAt<=0))throw new LiveGpsError('tracking_unconfirmed');
+    if(action.action==='stop'&&a.expiresAt!==0)throw new LiveGpsError('tracking_unconfirmed');
+    return {version:1,ok:true,action:action.action,session,source:r.source,id:r.id,assignmentId:r.assignmentId,applied:a.applied,expiresAt:a.expiresAt,timestampMs:a.timestampMs};
+  }
+};
