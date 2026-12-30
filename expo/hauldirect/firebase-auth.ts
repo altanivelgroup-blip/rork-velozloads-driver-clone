@@ -22,8 +22,8 @@ export function getHaulDirectAuth(): Auth {
   return auth;
 }
 
-export async function readHaulDirectIdentity(user: User): Promise<AuthIdentity> {
-  const result = await user.getIdTokenResult(true);
+export async function readHaulDirectIdentity(user: User, forceRefresh = true): Promise<AuthIdentity> {
+  const result = await user.getIdTokenResult(forceRefresh);
   const identity = { uid: user.uid, email: user.email, token: result.token, claims: result.claims };
   assertHaulDirectIdentity(identity);
   return identity;

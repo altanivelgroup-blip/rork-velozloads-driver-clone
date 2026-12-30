@@ -6,8 +6,8 @@ import { useAppearance } from '../providers/appearance';
 import { useLanguage } from '../providers/language';
 import type { Phase3Assignment, Phase3Evidence, Phase3Snapshot } from './connection';
 
-export default function AssignmentBoard({ snapshot, busy, onRefresh, renderActions, phase4 = false }: {
-  snapshot: Phase3Snapshot | null; busy: boolean; onRefresh: () => void; renderActions?: (item:Phase3Assignment)=>React.ReactNode; phase4?:boolean;
+export default function AssignmentBoard({ snapshot, busy, onRefresh, renderActions, live = false, phase4 = false }: {
+  snapshot: Phase3Snapshot | null; busy: boolean; onRefresh: () => void; renderActions?: (item:Phase3Assignment)=>React.ReactNode; live?:boolean; phase4?:boolean;
 }) {
   const { palette } = useAppearance();
   const { language } = useLanguage();
@@ -27,12 +27,12 @@ export default function AssignmentBoard({ snapshot, busy, onRefresh, renderActio
   return (
     <>
       <Card>
-        <Text style={{color:palette.yellow,fontSize:12,fontWeight:'900',marginBottom:7}}>{phase4?tr('PHASE 4 · TEST EVIDENCE','FASE 4 · EVIDENCIA DE PRUEBA'):tr('PHASE 3 · READ-ONLY PILOT','FASE 3 · PRUEBA DE SOLO LECTURA')}</Text>
+        <Text style={{color:palette.yellow,fontSize:12,fontWeight:'900',marginBottom:7}}>{live?tr('LIVE DISPATCH','DESPACHO EN VIVO'):phase4?tr('PHASE 4 · TEST EVIDENCE','FASE 4 · EVIDENCIA DE PRUEBA'):tr('PHASE 3 · READ-ONLY PILOT','FASE 3 · PRUEBA DE SOLO LECTURA')}</Text>
         <Text style={{color:palette.ink,fontSize:23,fontWeight:'900'}}>{tr('My assigned shipments','Mis envíos asignados')}</Text>
-        <Text style={{color:palette.muted,marginVertical:10}}>{tr('Only designated test shipments assigned to your verified driver profile are shown.','Solo se muestran envíos de prueba asignados a tu perfil de conductor verificado.')}</Text>
+        <Text style={{color:palette.muted,marginVertical:10}}>{live?tr('Changes are saved to Dispatch.','Los cambios se guardan en Despacho.'):tr('Only designated test shipments assigned to your verified driver profile are shown.','Solo se muestran envíos de prueba asignados a tu perfil de conductor verificado.')}</Text>
         <ActionButton label={busy?tr('Refreshing…','Actualizando…'):tr('Refresh assignments','Actualizar envíos')} tone="blue" disabled={busy} onPress={onRefresh}/>
         {!snapshot ? <Text style={{color:palette.muted,marginTop:10}}>{tr('Refresh required to show current assignments.','Actualiza para ver las asignaciones actuales.')}</Text>
-          : snapshot.assignments.length===0 ? <Text style={{color:palette.muted,marginTop:14}}>{tr('No test shipments assigned. Ask your dispatcher to assign a designated test shipment.','No tienes envíos de prueba asignados. Pide al operador que te asigne uno.')}</Text> : null}
+          : snapshot.assignments.length===0 ? <Text style={{color:palette.muted,marginTop:14}}>{live?tr('No shipments assigned.','No hay envíos asignados.'):tr('No test shipments assigned. Ask your dispatcher to assign a designated test shipment.','No tienes envíos de prueba asignados. Pide al operador que te asigne uno.')}</Text> : null}
       </Card>
       {snapshot?.assignments.map(item=>(
         <Card key={item.id}>

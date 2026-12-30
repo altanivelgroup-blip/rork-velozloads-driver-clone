@@ -188,7 +188,7 @@ test('cloned iOS identity and EAS project are no longer selected', () => {
   assert.equal(app.ios.bundleIdentifier, 'com.hauldirect.driver');
   assert.equal(app.android.package, 'com.hauldirect.driver');
   assert.equal(app.scheme, 'hauldirect-driver');
-  assert.equal(app.extra?.eas?.projectId, undefined);
+  assert.equal(app.extra?.eas?.projectId, 'd11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b');
 });
 test('legacy data accessors are isolated and original project is absent from Firebase service', () => {
   const src = readFileSync(new URL('../services/firebase.ts', import.meta.url), 'utf8');

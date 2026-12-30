@@ -367,6 +367,10 @@ export async function advancePhase4(input:Phase4Input,assignment:Phase4Assignmen
 }
 export type Phase4Upload={phase:Phase4Phase;kind:'photo'|'signature';signerName:string;file:Blob|{uri:string;name:string;type:string};size:number};
 export async function uploadPhase4(input:Phase4Input,assignment:Phase4Assignment,upload:Phase4Upload,request:Requester=fetch){
+  const form=evidenceForm(assignment,upload);
+  return phase4Json(await phase4Request(input,request,'/api/driver/phase4',{method:'POST',body:form}),input.identity);
+}
+function evidenceForm(assignment:Phase4Assignment,upload:Phase4Upload){
   if(!phase3Id(assignment.id)||!requiredText(assignment.revision,128)||assignment.controls.phase!==upload.phase||assignment.controls.held||
       (upload.kind==='photo'?!assignment.controls.canPhoto:upload.kind==='signature'?!assignment.controls.canSign:true))throw new Phase4Error('evidence_locked');
   const name=upload.signerName.trim();
@@ -381,8 +385,7 @@ export async function uploadPhase4(input:Phase4Input,assignment:Phase4Assignment
     if(!/^file:\/\//.test(upload.file.uri))throw new Phase4Error('invalid_image');
     form.append('file',upload.file as unknown as Blob);
   }else form.append('file',upload.file,upload.kind==='photo'?'photo.jpg':'signature.png');
-  // Do not manually set multipart Content-Type; fetch supplies the boundary.
-  return phase4Json(await phase4Request(input,request,'/api/driver/phase4',{method:'POST',body:form}),input.identity);
+  return form;
 }
 export async function downloadPhase4Document(input:Phase4Input,assignment:Phase4Assignment,phase:Phase4Phase,request:Requester=fetch):Promise<ArrayBuffer>{
   if(!phase3Id(assignment.id)||assignment.controls.held||!(phase==='pickup'?assignment.controls.bolReady:phase==='delivery'&&assignment.controls.podReady))throw new Phase4Error('document_locked');
@@ -512,3 +515,94 @@ export function resolveIntegratedPreview(phase4:string|undefined,phase5:string|u
   return next;
 }
 
+
+
+// Field distribution uses the same role-scoped API as HaulDirect Dispatch.
+const fleetOrigin = 'https://rork-hauldirect.vercel.app';
+const badFleet = (): never => { throw new ConnectionError('invalid-profile'); };
+function evidenceSummary(value: unknown): Phase3Evidence {
+  const s = asObject(value);
+  if (!s || !Array.isArray(s.photos) || s.photos.length > 12) return badFleet();
+  const signatureRecorded = [s.signerName,s.signedAt,s.signatureKey].every(x => typeof x === 'string' && x.trim());
+  return {photoCount:s.photos.length,signatureRecorded,complete:signatureRecorded && s.photos.length>0};
+}
+
+export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapshot {
+  assertHaulDirectIdentity(identity);
+  const data = asObject(body), me = asObject(data?.me);
+  if (!data || !Array.isArray(data.loads) || !me || !phase3Id(me.driverId) ||
+      !requiredText(me.name,320)) return badFleet();
+  const id = me.driverId;
+  if (me.role === 'owner') {
+    if (id !== 'owner' || normalizeEmail(me.name) !== normalizeEmail(identity.email)) return badFleet();
+  } else if (me.role !== 'driver' || id === 'owner') return badFleet();
+  const seen = new Set<string>();
+  const assignments: Phase4Assignment[] = [];
+  for (const raw of data.loads) {
+    const load = asObject(raw);
+    if (!load) return badFleet();
+    // The owner dashboard also returns other drivers' shipments.
+    if (me.role === 'owner' && load.driverId !== id) continue;
+    if (load.driverId !== id || !phase3Id(load.id) || seen.has(load.id) ||
+        !requiredText(load.reference,120)) return badFleet();
+    seen.add(load.id);
+    const status = PHASE3_STATUSES.find(x => x === load.status);
+    if (!status) return badFleet();
+    const pickup = evidenceSummary(load.pickup), delivery = evidenceSummary(load.delivery);
+    const phase = status === 'en_route' ? 'pickup' : status === 'in_transit' ? 'delivery' : null;
+    const current = phase === 'pickup' ? pickup : delivery;
+    const advanceTo = status === 'booked' ? 'en_route' :
+      phase && current.complete ? (phase === 'pickup' ? 'in_transit' : 'delivered') : null;
+    const field = (k:string) => typeof load[k] === 'string' ? load[k] : '';
+    const address = (key:string) => ['Business','Street','City'].map(k=>field(key+k)).filter(Boolean).join(', ');
+    const kind = load.shipmentKind;
+    assignments.push({id:load.id, driverId:id, reference:load.reference, status, pickup, delivery,
+      revision:status, shipmentKind:kind==='auto'||kind==='freight'?kind:'legacy',
+      cargo:[field('year'),field('make'),field('model'),field('vin'),field('commodity')].filter(Boolean).join(' '),
+      originCity:address('origin'),originState:field('originState'),destCity:address('dest'),destState:field('destState'),
+      pickupDate:field('pickupDate'),deliveryDate:field('deliveryDate'),
+      controls:{phase, advanceTo, held:false, bolReady:false, podReady:false,
+        canPhoto:!!phase && !current.complete && current.photoCount<12,
+        canSign:!!phase && !current.signatureRecorded && current.photoCount>0}});
+  }
+  return {mode:'phase4',driver:{id,name:me.name},assignments};
+}
+
+type FieldChange = {assignment:Phase4Assignment; upload?:Phase4Upload};
+export async function liveFleet(input:FirebasePilotInput, change?:FieldChange, request:Requester=fetch) {
+  const {identity,signal}=input;
+  assertHaulDirectIdentity(identity);
+  const config=await requestJson(request,fleetOrigin,'/api/config',undefined,signal);
+  const firebase=asObject(config.firebase);
+  if(config.mode!=='live'||firebase?.projectId!==HAULDIRECT_PROJECT_ID||
+     firebase.authDomain!==HAULDIRECT_FIREBASE_CONFIG.authDomain ||
+     firebase.apiKey!==HAULDIRECT_FIREBASE_CONFIG.apiKey) throw new ConnectionError('wrong-backend');
+  const read=async()=>decodeFleet(await requestJson(request,fleetOrigin,'/api/fleet',identity.token,signal),identity);
+  if(signal?.aborted) throw new ConnectionError('backend-offline');
+  const snapshot=await read();
+  if(!change)return snapshot;
+  const {assignment,upload}=change;
+  const fresh=snapshot.assignments.find(x=>x.id===assignment.id);
+  if(!fresh||fresh.driverId!==assignment.driverId||fresh.status!==assignment.status)throw new Phase4Error('stale');
+  let body:string|FormData;
+  const headers:Record<string,string>={Authorization:'Bearer '+identity.token,Accept:'application/json'};
+  if(upload){
+    body=evidenceForm(fresh,upload);
+  }else{
+    if(!fresh.controls.advanceTo||fresh.controls.advanceTo!==assignment.controls.advanceTo)throw new Phase4Error('evidence_required');
+    body=JSON.stringify({action:'advance',id:fresh.id,from:fresh.status});
+    headers['Content-Type']='application/json';
+  }
+  if(signal?.aborted) throw new ConnectionError('backend-offline');
+  const url=fleetOrigin+(upload?'/api/fleet/file':'/api/fleet');
+  const res=await request(url,{method:'POST',body,headers,signal,credentials:'omit',redirect:'error',cache:'no-store'});
+  if(res.redirected||(res.url&&res.url!==url))throw new ConnectionError('wrong-backend');
+  if(res.status===401||res.status===403)throw new ConnectionError('session-expired');
+  if(!res.ok)throw new Phase4Error('stale');
+  const next=decodeFleet(await res.json(),identity);
+  if(next.driver.id!==snapshot.driver.id)throw new ConnectionError('identity-mismatch');
+  const saved=next.assignments.find(x=>x.id===fresh.id);
+  if(!saved || (upload ? (upload.kind==='photo' ? saved[upload.phase].photoCount<=fresh[upload.phase].photoCount :
+      !saved[upload.phase].signatureRecorded) : saved.status!==fresh.controls.advanceTo))throw new Phase4Error('stale');
+  return next;
+}

@@ -17,6 +17,16 @@
         "EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT": "1",
         "HD_APPROVED_EAS_PROJECT_ID": "d11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b"
       }
+    },
+    "hauldirect-field": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_HAULDIRECT_FIELD": "1",
+        "HD_APPROVED_EAS_PROJECT_ID": "d11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b"
+      }
     }
   }
 }

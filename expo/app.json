@@ -22,10 +22,10 @@
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "HaulDirect uses the camera to capture designated test shipment pickup and delivery evidence.",
-        "NSPhotoLibraryUsageDescription": "HaulDirect uses shipment evidence images only for authorized test shipments.",
+        "NSCameraUsageDescription": "HaulDirect uses the camera to capture assigned shipment pickup and delivery evidence.",
+        "NSPhotoLibraryUsageDescription": "HaulDirect uses shipment evidence images only for authorized shipments.",
         "NSLocationWhenInUseUsageDescription": "HaulDirect shares your location with your assigned dispatcher only when you explicitly start the foreground test tracking session.",
-        "NSPhotoLibraryAddUsageDescription": "HaulDirect handles test shipment evidence and documents on this device.",
+        "NSPhotoLibraryAddUsageDescription": "HaulDirect handles shipment evidence and documents on this device.",
         "LSApplicationQueriesSchemes": [
           "comgooglemaps",
           "waze",
@@ -45,7 +45,7 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"
       ],
-      "versionCode": 12
+      "versionCode": 14
     },
     "web": {
       "favicon": "./assets/images/favicon.png"
@@ -56,7 +56,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "HaulDirect uses the camera to capture test shipment evidence.",
+          "cameraPermission": "HaulDirect uses the camera to capture shipment evidence.",
           "recordAudioAndroid": false
         }
       ],
@@ -79,6 +79,11 @@
           "microphonePermission": false
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "d11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b"
+      }
+    }
   }
 }

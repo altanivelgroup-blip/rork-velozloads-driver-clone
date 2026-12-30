@@ -13,7 +13,7 @@ import { useLanguage } from '../providers/language';
 import AssignmentBoard from './AssignmentBoard';
 import { MAX_PHASE4_CLIENT_FILE_BYTES,type Phase4Assignment,type Phase4Phase,type Phase4Snapshot,type Phase4Upload } from './connection';
 
-type Props={snapshot:Phase4Snapshot|null;busy:boolean;onRefresh:()=>void;
+type Props={live?:boolean;snapshot:Phase4Snapshot|null;busy:boolean;onRefresh:()=>void;
   onCaptureChange:(active:boolean)=>void;onAdvance:(a:Phase4Assignment)=>Promise<void>;
   onEvidence:(a:Phase4Assignment,u:Phase4Upload)=>Promise<void>;
   onDocument:(a:Phase4Assignment,p:Phase4Phase)=>Promise<ArrayBuffer>;
@@ -42,7 +42,7 @@ export default function Phase4Board(props:Props){
   const lock=useRef(false),signatureSaving=useRef(false);
   const start=()=>{if(lock.current||props.busy||!props.isSessionActive())return false;lock.current=true;props.onCaptureChange(true);setLocalBusy(true);return true;};
   const finish=()=>{lock.current=false;props.onCaptureChange(false);setLocalBusy(false);};
-  const err=()=>Alert.alert(tr('Test operation not completed','Operación de prueba no completada'),tr('Refresh the shipment before trying again. No completion is assumed.','Actualiza el envío antes de intentar de nuevo. No se supone que esté completado.'));
+  const err=()=>Alert.alert(tr('Update not confirmed','Actualización sin confirmar'),tr('Refresh the shipment before trying again.','Actualiza el envío antes de intentar de nuevo. No se supone que esté completado.'));
   const photo=async(a:Phase4Assignment)=>{
     if(!a.controls.phase||!a.controls.canPhoto||!start())return;
     const phase=a.controls.phase;
@@ -80,8 +80,8 @@ export default function Phase4Board(props:Props){
   };
   const advance=(a:Phase4Assignment)=>{
     const target=a.controls.advanceTo;if(!target)return;
-    Alert.alert(tr('Confirm test shipment update','Confirmar actualización de prueba'),
-      tr('Save the next stage on the designated test load? Signed evidence will remain locked.','¿Guardar la siguiente etapa del envío de prueba? La evidencia firmada permanecerá bloqueada.'),[
+    Alert.alert(tr('Confirm shipment update','Confirmar actualización'),
+      props.live?tr('Save this change in Dispatch? Delivery may send an automatic invoice.','¿Guardar este cambio en Despacho? La entrega puede enviar una factura automática.'):tr('Save the next stage on the designated test load? Signed evidence will remain locked.','¿Guardar la siguiente etapa del envío de prueba? La evidencia firmada permanecerá bloqueada.'),[
       {text:tr('Cancel','Cancelar'),style:'cancel'},
       {text:tr('Confirm','Confirmar'),onPress:()=>{if(!start())return;void props.onAdvance(a).catch(err).finally(finish);}},
     ]);
@@ -109,13 +109,13 @@ export default function Phase4Board(props:Props){
     ]);
   };
   return <>
-    <AssignmentBoard phase4 snapshot={props.snapshot} busy={props.busy||localBusy} onRefresh={props.onRefresh} renderActions={item=>{
+    <AssignmentBoard live={props.live} phase4 snapshot={props.snapshot} busy={props.busy||localBusy} onRefresh={props.onRefresh} renderActions={item=>{
       const a=props.snapshot?.assignments.find(x=>x.id===item.id);if(!a)return null;
       const c=a.controls,disabled=props.busy||localBusy;
       return <View style={{gap:9,marginTop:14}}>
         {c.held?<Text style={{color:palette.yellow,fontWeight:'800'}}>{tr('Evidence needs operator review. Actions locked.','La evidencia necesita revisión. Acciones bloqueadas.')}</Text>:null}
         {c.phase?<Text style={{color:palette.yellow,fontWeight:'800',fontSize:13}}>{c.phase==='pickup'?tr('PICKUP EVIDENCE','EVIDENCIA DE RECOGIDA'):tr('DELIVERY EVIDENCE','EVIDENCIA DE ENTREGA')}</Text>:null}
-        {c.phase&&!c.held?<><ActionButton label={tr('Capture test photo','Capturar foto de prueba')} tone="blue" disabled={disabled||!c.canPhoto} onPress={()=>void photo(a)}/>
+        {c.phase&&!c.held?<><ActionButton label={props.live?tr('Capture photo','Tomar foto'):tr('Capture test photo','Capturar foto de prueba')} tone="blue" disabled={disabled||!c.canPhoto} onPress={()=>void photo(a)}/>
           <ActionButton label={c.phase==='pickup'?tr('Shipper signature','Firma del remitente'):tr('Receiver signature','Firma del destinatario')} tone="black" disabled={disabled||!c.canSign} onPress={()=>beginSignature(a)}/></>:null}
         {c.advanceTo?<ActionButton label={c.advanceTo==='en_route'?tr('Start en route','Iniciar ruta'):c.advanceTo==='in_transit'?tr('Confirm pickup','Confirmar recogida'):tr('Confirm delivery','Confirmar entrega')} tone="blue" disabled={disabled} onPress={()=>advance(a)}/>:null}
         {c.bolReady?<ActionButton label={tr('Open TEST BOL','Abrir BOL de PRUEBA')} tone="black" disabled={disabled} onPress={()=>share(a,'pickup')}/>:null}
