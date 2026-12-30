@@ -9,7 +9,7 @@ export type DriverFuelQuote = {
 };
 
 type FuelResponse = { fuel?: Partial<DriverFuelQuote> };
-const GET_FUEL_PRICES_URL = 'https://us-central1-veloz-os.cloudfunctions.net/getFuelPrices';
+const GET_FUEL_PRICES_URL = 'https://us-central1-hauldirect-16e5a.cloudfunctions.net/getFuelPrices';
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const quoteCache = new Map<string, { expiresAt: number; quote: DriverFuelQuote }>();
 const pendingRequests = new Map<string, Promise<DriverFuelQuote>>();

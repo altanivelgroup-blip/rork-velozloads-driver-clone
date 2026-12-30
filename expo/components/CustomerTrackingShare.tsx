@@ -23,7 +23,7 @@ export default function CustomerTrackingShare({shipmentId}:{shipmentId:string}) 
     const {data}=await prepare({shipmentId});
     if (!/^[A-Za-z0-9]{28}$/.test(data.token)) throw new Error("Tracking link unavailable.");
     // Confirm the public endpoint accepts the link before exposing it.
-    const response=await fetch(`https://us-central1-veloz-os.cloudfunctions.net/getCustomerLiveTrack?token=${encodeURIComponent(data.token)}`,{cache:"no-store"});
+    const response=await fetch(`https://us-central1-hauldirect-16e5a.cloudfunctions.net/getCustomerLiveTrack?token=${encodeURIComponent(data.token)}`,{cache:"no-store"});
     if (!response.ok) throw new Error("Customer tracking is not available yet.");
     const body=await response.json();
     if (body.view?.token!==data.token) throw new Error("Tracking verification failed.");

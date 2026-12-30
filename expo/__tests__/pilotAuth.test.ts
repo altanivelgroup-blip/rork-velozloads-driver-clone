@@ -28,9 +28,9 @@ function accessInput(overrides: Partial<Parameters<typeof resolvePilotAccess>[0]
 }
 
 describe('pilot auth: firebase project', () => {
-  test('the Driver app is pinned to the veloz-os Firebase project', () => {
-    expect(firebaseConfig.projectId).toBe('veloz-os');
-    expect(getFirebaseDiagnostics().projectId).toBe('veloz-os');
+  test('the Driver app is pinned to the hauldirect-16e5a Firebase project', () => {
+    expect(firebaseConfig.projectId).toBe('hauldirect-16e5a');
+    expect(getFirebaseDiagnostics().projectId).toBe('hauldirect-16e5a');
   });
 
   test('diagnostics expose only projectId/app/environment — never secrets', () => {

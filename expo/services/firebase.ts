@@ -28,12 +28,12 @@ export type AuthDriverProfile = {
 };
 
 export const firebaseConfig = {
-  apiKey: 'AIzaSyBtLMurMcgPjiNs88gS54Dp1mzfco05Jfk',
-  authDomain: 'veloz-os.firebaseapp.com',
-  projectId: 'veloz-os',
-  storageBucket: 'veloz-os.firebasestorage.app',
-  messagingSenderId: '516870994246',
-  appId: '1:516870994246:web:87b4ac2753fa4f5707cd47',
+  apiKey: 'AIzaSyDhtpmD-FPZZBHwSluqGPkqxWKwwNQBnKU',
+  authDomain: 'hauldirect-16e5a.firebaseapp.com',
+  projectId: 'hauldirect-16e5a',
+  storageBucket: 'hauldirect-16e5a.firebasestorage.app',
+  messagingSenderId: '332551265470',
+  appId: '1:332551265470:web:a5efb080bd278d5bded2ef',
 } as const;
 
 export type FirebaseDiagnostics = {
@@ -67,8 +67,8 @@ export function logFirebaseDiagnostics(): void {
   diagnosticsLogged = true;
   const d = getFirebaseDiagnostics();
   console.log(`[firebase] projectId=${d.projectId} app=${d.appName} env=${d.environment}`);
-  if (d.projectId !== 'veloz-os') {
-    console.warn('[firebase] UNEXPECTED projectId — VelozOS requires veloz-os');
+  if (d.projectId !== 'hauldirect-16e5a') {
+    console.warn('[firebase] UNEXPECTED projectId — HaulDirect requires hauldirect-16e5a');
   }
   if (!firebaseConfig.apiKey || !firebaseConfig.appId) {
     console.warn('[firebase] Firebase configuration is incomplete');

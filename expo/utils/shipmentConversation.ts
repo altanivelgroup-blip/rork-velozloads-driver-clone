@@ -246,7 +246,7 @@ export function resolveLoadIdentity(
 }
 
 /** Tenant stamp the live Shipper Center portal query already requires. */
-export const SHIPPER_THREAD_TENANT = 'veloz-os';
+export const SHIPPER_THREAD_TENANT = 'hauldirect-16e5a';
 
 /**
  * Load id both apps already use as the `driver_shipper-` suffix.

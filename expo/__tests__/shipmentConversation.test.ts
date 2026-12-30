@@ -172,8 +172,8 @@ describe('driver message reaches the shipper thread', () => {
     expect(unseen[0].payload.conversationId).toBe('driver_shipper-VL-11751');
     expect(unseen[0].payload.shipmentId).toBe('VL-11751');
     expect(unseen[0].payload.loadId).toBe('VL-11751');
-    expect(unseen[0].payload.tenantId).toBe('veloz-os');
-    expect(unseen[0].payload.organizationId).toBe('veloz-os');
+    expect(unseen[0].payload.tenantId).toBe('hauldirect-16e5a');
+    expect(unseen[0].payload.organizationId).toBe('hauldirect-16e5a');
     expect(unseen[0].documentId).toBe(messageDocumentId('pending-weather'));
     const retry = planDriverMessageWrites({
       kind: 'shipper',

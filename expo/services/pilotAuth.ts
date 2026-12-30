@@ -9,7 +9,7 @@
  */
 
 /** The single Firebase project every VelozOS app must use. */
-export const PILOT_PROJECT_ID = 'veloz-os';
+export const PILOT_PROJECT_ID = 'hauldirect-16e5a';
 
 /** Pilot owner account: identity stays in-app only (no Firestore profile writes). */
 export const PILOT_IN_APP_ONLY_EMAILS: ReadonlySet<string> = new Set([

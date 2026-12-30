@@ -28,7 +28,7 @@ export type DriverBackhaulResponse = {
 };
 
 export const DRIVER_BACKHAUL_RECOMMENDATIONS_URL =
-  'https://us-central1-veloz-os.cloudfunctions.net/getDriverBackhaulRecommendations';
+  'https://us-central1-hauldirect-16e5a.cloudfunctions.net/getDriverBackhaulRecommendations';
 
 /** Call the authenticated backend; provider keys never ship in the Driver app. */
 export async function fetchDriverBackhaulRecommendations(

@@ -17,7 +17,7 @@ import { useDriverLoadEconomics } from '@/hooks/useDriverLoadEconomics';
 
 type StopAddress = { street: string; city: string; state: string; zip: string };
 type StopResult = { pickup: StopAddress; delivery: StopAddress };
-const STOPS_URL = 'https://us-central1-veloz-os.cloudfunctions.net/getDriverShipmentStops';
+const STOPS_URL = 'https://us-central1-hauldirect-16e5a.cloudfunctions.net/getDriverShipmentStops';
 
 function riskColor(level: 'Low' | 'Medium' | 'High', palette: Palette = appearanceTokens('tactical').palette): string {
   return level === 'Low' ? palette.green : level === 'High' ? palette.red : palette.yellow;
