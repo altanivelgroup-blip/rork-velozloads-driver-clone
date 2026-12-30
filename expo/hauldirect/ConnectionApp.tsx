@@ -10,7 +10,7 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { AppearanceText as Text } from '../components/AppearanceText';
 import { ActionButton, Card, Hero, Screen, getUiStyles } from '../components/ui';
 import { getHaulDirectAuth, readHaulDirectIdentity } from './firebase-auth';
-import { liveFleet, verifyLiveFleetIdentity, ConnectionError, normalizeEmail, verifyDriverProfile, verifyFirebaseDriverIdentity, readFirebaseDriverAssignments, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
+import { liveFleet, readLiveEvidencePhoto, verifyLiveFleetIdentity, ConnectionError, normalizeEmail, verifyDriverProfile, verifyFirebaseDriverIdentity, readFirebaseDriverAssignments, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
 import AssignmentBoard from './AssignmentBoard';
 import Phase4Board from './Phase4Board';
 import Phase5Board from './Phase5Board';
@@ -295,6 +295,25 @@ function ConnectionScreen() {
   const onAdvance=async(a:Phase4Assignment)=>{await phase4Operation(input=>field?liveFleet(input,{assignment:a}):advancePhase4(input,a));};
   const onEvidence=async(a:Phase4Assignment,u:Phase4Upload)=>{await phase4Operation(input=>field?liveFleet(input,{assignment:a,upload:u}):uploadPhase4(input,a,u));};
   const onDocument=(a:Phase4Assignment,p:Phase4Phase)=>phase4Operation(input=>downloadPhase4Document(input,a,p));
+  const onConfirmEvidence=async(a:Phase4Assignment,p:Phase4Phase)=>{
+    const next=await phase4Operation(input=>liveFleet(input,{assignment:a,confirmPhase:p}));
+    const fresh=next.assignments.find(x=>x.id===a.id);
+    if(!fresh?.controls.canSign||fresh.controls.phase!==p)throw new Phase4Error('stale');
+    return fresh;
+  };
+  const onReviewPhoto=async(a:Phase4Assignment,p:Phase4Phase,id:string)=>{
+    if(!field||!session?.driver||!activeSession())throw new ConnectionError('session-expired');
+    const user=getHaulDirectAuth().currentUser;
+    if(!user||user.uid!==session.uid)throw new ConnectionError('session-expired');
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),20000);
+    try{
+      const identity=await readHaulDirectIdentity(user,false);
+      if(!activeSession())throw new ConnectionError('session-expired');
+      const bytes=await readLiveEvidencePhoto({identity,signal:abort.signal,expectedDriverId:session.driver.id},a,p,id);
+      if(!activeSession())throw new ConnectionError('session-expired');
+      return bytes;
+    }finally{clearTimeout(timer);}
+  };
 
   async function onSignOut() {
     if (running.current||captureLock.current) return;
@@ -372,7 +391,7 @@ function ConnectionScreen() {
           {phase4Enabled&&session?.driver?<Phase4Board live={field}
             snapshot={isForeground&&session.pilot&&'mode' in session.pilot&&session.pilot.mode==='phase4'?session.pilot:null}
             busy={busy||!isForeground} onRefresh={()=>void refreshPilot()} onCaptureChange={setCapture}
-            onAdvance={onAdvance} onEvidence={onEvidence} onDocument={onDocument} isSessionActive={activeSession}/>
+            onAdvance={onAdvance} onEvidence={onEvidence} onDocument={onDocument} onConfirmEvidence={field?onConfirmEvidence:undefined} onReviewPhoto={field?onReviewPhoto:undefined} isSessionActive={activeSession}/>
             :(firebasePilot || phase3Enabled) && session?.driver && <AssignmentBoard snapshot={isForeground ? session.pilot : null} busy={busy || !isForeground} onRefresh={()=>void refreshPilot()} />}
           {phase5Enabled&&phase5Origin&&session?.driver&&<Phase5Board key={session.uid+':'+session.driver.id} uid={session.uid} driverId={session.driver.id} apiOrigin={phase5Origin} foreground={isForeground} blocked={capturing} isSessionActive={activeSession}/>}
           {!field && <Card>

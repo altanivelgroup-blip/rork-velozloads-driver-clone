@@ -85,8 +85,9 @@ test('stable Firebase driver identity and assignment functions use only scoped b
 
 import {liveFleet,decodeFleet} from '../hauldirect/connection.ts';
 const empty={photos:[],signedAt:'',signatureKey:'',signerName:''};
-const photo={...empty,photos:[{id:'picture'}]};
-const signed={...photo,signedAt:'2026-12-29',signatureKey:'signature',signerName:'Shipper'};
+const photo={...empty,photos:[{id:'picture',key:'fleet/load1/pickup/picture.jpg'}]};
+const confirmed={...photo,photoConfirmedAt:'2026-12-29T10:00:00Z',photoConfirmedBy:'driver@example.invalid'};
+const signed={...confirmed,signedAt:'2026-12-29',signatureKey:'signature',signerName:'Shipper'};
 const load={id:'load1',reference:'FL-12',driverId:'d1',status:'en_route',shipmentKind:'freight',commodity:'Tools',pickup:empty,delivery:empty};
 const fleet=(row=load)=>({me:{role:'driver',driverId:'d1',name:'Driver'},loads:[row]});
 const decode=row=>decodeFleet(fleet(row),identity).assignments[0];
@@ -128,7 +129,10 @@ test('live preflight stops demo, wrong project, redirected response and denied a
 });
 test('pickup and delivery require separate evidence',()=>{
  assert.equal(decode(load).controls.advanceTo,null);
- assert.equal(decode({...load,pickup:photo}).controls.canSign,true);
+ assert.equal(decode({...load,pickup:photo}).controls.canSign,false);
+ assert.equal(decode({...load,pickup:photo}).controls.canConfirm,true);
+ assert.equal(decode({...load,pickup:confirmed}).controls.canSign,true);
+ assert.equal(decode({...load,pickup:confirmed}).controls.canPhoto,false);
  assert.equal(decode({...load,pickup:signed}).controls.advanceTo,'in_transit');
  const transit={...load,status:'in_transit',pickup:signed};
  assert.equal(decode(transit).controls.advanceTo,null);
@@ -138,7 +142,7 @@ test('pickup and delivery require separate evidence',()=>{
 });
 test('real dispatch paths, authenticated photo and signature forms, advance confirmation',async()=>{
  for(const kind of ['photo','signature']){
-   const before={...load,pickup:kind==='photo'?empty:photo},after={...load,pickup:kind==='photo'?photo:signed};
+   const before={...load,pickup:kind==='photo'?empty:confirmed},after={...load,pickup:kind==='photo'?photo:signed};
    const file=new Blob(['abc'],{type:kind==='photo'?'image/jpeg':'image/png'});
    const upload={kind,file,phase:'pickup',size:3,signerName:kind==='photo'?'':'Shipper'};
    const m=responses(live,fleet(before),fleet(after));
@@ -229,4 +233,45 @@ test('native board shows unavailable rather than empty when no verified snapshot
  assert.match(board,/Assignments unavailable/);
  assert.match(board,/snapshot\.assignments\.length===0/);
  assert.match(board,/item\.liveDetails\?\.notes/);
+});
+
+import {readLiveEvidencePhoto} from '../hauldirect/connection.ts';
+test('carrier confirms exact stored photo ids, signature opens only after acknowledged confirmation',async()=>{
+ const behind={...load,pickup:photo},after={...load,pickup:confirmed};
+ const m=responses(live,fleet(behind),fleet(after));
+ const next=await liveFleet({identity,expectedDriverId:'d1'},{assignment:decode(behind),confirmPhase:'pickup'},m.request);
+ assert.equal(next.assignments[0].controls.canSign,true);
+ assert.deepEqual(JSON.parse(m.calls[2].init.body),{action:'confirmEvidence',id:load.id,phase:'pickup',photoIds:['picture']});
+ const stale=responses(live,fleet({...behind,pickup:{...photo,photos:[...photo.photos,{id:'other',key:'fleet/load1/pickup/other.jpg'}]}}));
+ await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},{assignment:decode(behind),confirmPhase:'pickup'},stale.request),e=>e.code==='stale');
+ assert.equal(stale.calls.length,2);
+ const notConfirmed=responses(live,fleet(behind),fleet(behind));
+ await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},{assignment:decode(behind),confirmPhase:'pickup'},notConfirmed.request),e=>e.code==='stale');
+});
+test('unsigned photo set rejects direct signature, confirmation cannot unlock delivery early',async()=>{
+ const behind={...load,pickup:photo};
+ const m=responses(live,fleet(behind));
+ const upload={kind:'signature',phase:'pickup',signerName:'Shipper',size:3,file:new Blob(['abc'],{type:'image/png'})};
+ await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},{assignment:decode(behind),upload},m.request),e=>e.code==='evidence_locked');
+ assert.equal(m.calls.length,2);
+ const n=responses(live,fleet(behind));
+ await assert.rejects(liveFleet({identity,expectedDriverId:'d1'},{assignment:decode(behind),confirmPhase:'delivery'},n.request));
+ assert.equal(n.calls.length,2);
+});
+test('photo review fetches only the private matching evidence image and verifies content',async()=>{
+ const behind={...load,pickup:photo};
+ const m=responses(live,fleet(behind),new Response(new Uint8Array([255,216,255,0]),{headers:{'content-type':'image/jpeg'}}));
+ const bytes=await readLiveEvidencePhoto({identity,expectedDriverId:'d1'},decode(behind),'pickup','picture',m.request);
+ assert.equal(bytes.byteLength,4);
+ assert.match(m.calls[2].url,/\/api\/fleet\/file\?id=load1&key=fleet%2Fload1%2Fpickup%2Fpicture.jpg$/);
+ assert.equal(m.calls[2].init.headers.Authorization,'Bearer '+identity.token);
+ const n=responses(live,fleet(behind));
+ await assert.rejects(readLiveEvidencePhoto({identity,expectedDriverId:'d1'},decode(behind),'pickup','foreign',n.request));
+ assert.equal(n.calls.length,2);
+});
+test('native review panel requires loaded photos before confirmation and opens verified signature',()=>{
+ const board=read('hauldirect/Phase4Board.tsx');
+ assert.match(board,/review\.loaded/);
+ assert.match(board,/onConfirmEvidence\(review.assignment,review.phase\)/);
+ assert.match(board,/setSigning\(\{assignment:fresh,phase:review.phase\}\)/);
 });

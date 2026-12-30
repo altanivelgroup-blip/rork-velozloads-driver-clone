@@ -1,5 +1,5 @@
 import React,{useRef,useState} from 'react';
-import { Alert,Modal,Platform,View } from 'react-native';
+import { Alert,Modal,Platform,View,Image,ScrollView,ActivityIndicator } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -17,6 +17,8 @@ type Props={live?:boolean;snapshot:Phase4Snapshot|null;busy:boolean;onRefresh:()
   onCaptureChange:(active:boolean)=>void;onAdvance:(a:Phase4Assignment)=>Promise<void>;
   onEvidence:(a:Phase4Assignment,u:Phase4Upload)=>Promise<void>;
   onDocument:(a:Phase4Assignment,p:Phase4Phase)=>Promise<ArrayBuffer>;
+  onConfirmEvidence?:(a:Phase4Assignment,p:Phase4Phase)=>Promise<Phase4Assignment>;
+  onReviewPhoto?:(a:Phase4Assignment,p:Phase4Phase,id:string)=>Promise<ArrayBuffer>;
   isSessionActive:()=>boolean};
 async function cacheDelete(uri:string|null|undefined){
   if(uri&&FileSystem.cacheDirectory&&uri.startsWith(FileSystem.cacheDirectory))await FileSystem.deleteAsync(uri,{idempotent:true}).catch(()=>{});
@@ -40,6 +42,8 @@ export default function Phase4Board(props:Props){
   const {palette}=useAppearance(),{language}=useLanguage(),tr=(en:string,es:string)=>language==='es'?es:en;
   const [localBusy,setLocalBusy]=useState(false),[signing,setSigning]=useState<{assignment:Phase4Assignment;phase:Phase4Phase}|null>(null);
   const lock=useRef(false),signatureSaving=useRef(false);
+  const [review,setReview]=useState<{assignment:Phase4Assignment;phase:Phase4Phase;index:number;uri:string;loaded:boolean;error:boolean}|null>(null);
+  const reviewSerial=useRef(0),reviewSaving=useRef(false);
   const start=()=>{if(lock.current||props.busy||!props.isSessionActive())return false;lock.current=true;props.onCaptureChange(true);setLocalBusy(true);return true;};
   const finish=()=>{lock.current=false;props.onCaptureChange(false);setLocalBusy(false);};
   const err=()=>Alert.alert(tr('Update not confirmed','Actualización sin confirmar'),tr('Refresh the shipment before trying again.','Actualiza el envío antes de intentar de nuevo. No se supone que esté completado.'));
@@ -63,6 +67,32 @@ export default function Phase4Board(props:Props){
       await props.onEvidence(a,{phase,kind:'photo',signerName:'',size,file:{uri:image.uri,name:'test-photo.jpg',type:'image/jpeg'}});
     }catch{err();}
     finally{await cacheDelete(resized);if(original!==resized)await cacheDelete(original);finish();}
+  };
+  const reviewAt=async(a:Phase4Assignment,phase:Phase4Phase,index:number)=>{
+    const ref=a[phase].photoRefs?.[index];
+    if(!ref||!props.onReviewPhoto)return;
+    const serial=++reviewSerial.current;
+    setReview({assignment:a,phase,index,uri:'',loaded:false,error:false});
+    try{
+      const bytes=await props.onReviewPhoto(a,phase,ref.id);
+      if(serial!==reviewSerial.current||!props.isSessionActive())return;
+      setReview({assignment:a,phase,index,uri:'data:image/jpeg;base64,'+encodeBase64(bytes),loaded:false,error:false});
+    }catch{if(serial===reviewSerial.current)setReview({assignment:a,phase,index,uri:'',loaded:false,error:true});}
+  };
+  const beginReview=(a:Phase4Assignment)=>{
+    if(!a.controls.phase||!a.controls.canConfirm||!props.onReviewPhoto||!start())return;
+    void reviewAt(a,a.controls.phase,0);
+  };
+  const closeReview=()=>{if(reviewSaving.current)return;++reviewSerial.current;setReview(null);finish();};
+  const confirmReview=async()=>{
+    if(!review||!review.loaded||review.index!==((review.assignment[review.phase].photoRefs?.length??0)-1)||!props.onConfirmEvidence||reviewSaving.current||!props.isSessionActive())return;
+    reviewSaving.current=true;
+    try{
+      const fresh=await props.onConfirmEvidence(review.assignment,review.phase);
+      // The signature pad opens only after the server confirms the exact photo set.
+      ++reviewSerial.current;setReview(null);setSigning({assignment:fresh,phase:review.phase});
+    }catch{err();++reviewSerial.current;setReview(null);finish();}
+    finally{reviewSaving.current=false;}
   };
   const beginSignature=(a:Phase4Assignment)=>{
     if(!a.controls.phase||!a.controls.canSign||Platform.OS==='web'||!start())return;
@@ -116,12 +146,23 @@ export default function Phase4Board(props:Props){
         {c.held?<Text style={{color:palette.yellow,fontWeight:'800'}}>{tr('Evidence needs operator review. Actions locked.','La evidencia necesita revisión. Acciones bloqueadas.')}</Text>:null}
         {c.phase?<Text style={{color:palette.yellow,fontWeight:'800',fontSize:13}}>{c.phase==='pickup'?tr('PICKUP EVIDENCE','EVIDENCIA DE RECOGIDA'):tr('DELIVERY EVIDENCE','EVIDENCIA DE ENTREGA')}</Text>:null}
         {c.phase&&!c.held?<><ActionButton label={props.live?tr('Capture photo','Tomar foto'):tr('Capture test photo','Capturar foto de prueba')} tone="blue" disabled={disabled||!c.canPhoto} onPress={()=>void photo(a)}/>
-          <ActionButton label={c.phase==='pickup'?tr('Shipper signature','Firma del remitente'):tr('Receiver signature','Firma del destinatario')} tone="black" disabled={disabled||!c.canSign} onPress={()=>beginSignature(a)}/></>:null}
+          {props.live&&c.canConfirm?<ActionButton label={tr('Review & confirm evidence','Revisar y confirmar evidencia')} tone="black" disabled={disabled} onPress={()=>beginReview(a)}/>:null}
+          {!props.live||c.canSign?<ActionButton label={c.phase==='pickup'?tr('Shipper signature','Firma del remitente'):tr('Receiver signature','Firma del destinatario')} tone="black" disabled={disabled||!c.canSign} onPress={()=>beginSignature(a)}/>:<Text style={{color:palette.muted,fontSize:12}}>{tr('Customer signature opens after evidence confirmation.','La firma del cliente se abre después de confirmar la evidencia.')}</Text>}</>:null}
         {c.advanceTo?<ActionButton label={c.advanceTo==='en_route'?tr('Start en route','Iniciar ruta'):c.advanceTo==='in_transit'?tr('Confirm pickup','Confirmar recogida'):tr('Confirm delivery','Confirmar entrega')} tone="blue" disabled={disabled} onPress={()=>advance(a)}/>:null}
         {c.bolReady?<ActionButton label={tr('Open TEST BOL','Abrir BOL de PRUEBA')} tone="black" disabled={disabled} onPress={()=>share(a,'pickup')}/>:null}
         {c.podReady?<ActionButton label={tr('Open TEST POD','Abrir POD de PRUEBA')} tone="black" disabled={disabled} onPress={()=>share(a,'delivery')}/>:null}
       </View>;
     }}/>
+    <Modal visible={!!review} animationType="slide" onRequestClose={closeReview}>
+      {review?<ScrollView contentContainerStyle={{padding:20,gap:14,backgroundColor:palette.void,flexGrow:1}}>
+        <Text style={{color:palette.ink,fontSize:22,fontWeight:'900'}}>{tr('Review saved evidence','Revisar evidencia guardada')}</Text>
+        <Text style={{color:palette.muted}}>{review.index+1} / {review.assignment[review.phase].photoRefs?.length??0}</Text>
+        {review.uri?<Image source={{uri:review.uri}} resizeMode="contain" style={{width:'100%',height:350,backgroundColor:palette.cloud}} onLoad={()=>setReview(current=>current?.uri===review.uri?{...current,loaded:true}:current)} onError={()=>setReview(current=>current?.uri===review.uri?{...current,uri:'',loaded:false,error:true}:current)}/>:review.error?<ActionButton label={tr('Retry photo','Reintentar foto')} tone="black" disabled={props.busy} onPress={()=>void reviewAt(review.assignment,review.phase,review.index)}/>:<ActivityIndicator color={palette.yellow}/>}
+        <Text style={{color:palette.muted}}>{tr('Check the cargo condition. Confirm only when every saved photo is correct.','Revisa el estado de la carga. Confirma solo cuando todas las fotos sean correctas.')}</Text>
+        {review.index+1<(review.assignment[review.phase].photoRefs?.length??0)?<ActionButton label={tr('Next photo','Siguiente foto')} tone="blue" disabled={!review.loaded||props.busy} onPress={()=>void reviewAt(review.assignment,review.phase,review.index+1)}/>:<ActionButton label={tr('Confirm evidence complete','Confirmar evidencia completa')} tone="blue" disabled={!review.loaded||props.busy} onPress={()=>void confirmReview()}/>}
+        <ActionButton label={tr('Back to add photos','Volver para agregar fotos')} tone="black" disabled={props.busy} onPress={closeReview}/>
+      </ScrollView>:null}
+    </Modal>
     <Modal visible={!!signing} animationType="slide" onRequestClose={closeSignature}>
       {signing?<GestureHandlerRootView style={{flex:1}}><SignatureSession phase={signing.phase} freight={signing.assignment.shipmentKind==='freight'} contactSuggestion="" onLandscapeChange={()=>{}} onClose={closeSignature} onSave={saveSignature}/></GestureHandlerRootView>:null}
     </Modal>

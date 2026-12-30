@@ -174,7 +174,8 @@ export function resolvePhase3Origin(value: string | undefined): string {
 
 export const PHASE3_STATUSES = ['booked', 'en_route', 'in_transit', 'delivered'] as const;
 export type Phase3Status = typeof PHASE3_STATUSES[number];
-export type Phase3Evidence = { photoCount: number; signatureRecorded: boolean; complete: boolean };
+export type LivePhotoRef = {id:string;key:string};
+export type Phase3Evidence = { photoCount: number; signatureRecorded: boolean; complete: boolean; confirmed?:boolean; photoRefs?:LivePhotoRef[] };
 export type LiveStopDetails = {business:string;street:string;zip:string;contactName:string;contactPhone:string;start:string;end:string};
 export type LiveShipmentDetails = {pickup:LiveStopDetails;delivery:LiveStopDetails;notes:string;freightWeightLbs:number|null;freightPieces:number|null;freightPallets:number|null;equipment:string};
 export type Phase3Assignment = {
@@ -289,7 +290,7 @@ export const MAX_PHASE4_CLIENT_PDF_BYTES = 3_800_000;
 export type Phase4Phase = 'pickup' | 'delivery';
 export type Phase4Controls = {
   advanceTo: Phase3Status | null; phase: Phase4Phase | null;
-  canPhoto: boolean; canSign: boolean; bolReady: boolean; podReady: boolean; held: boolean;
+  canPhoto: boolean; canSign: boolean; bolReady: boolean; podReady: boolean; held: boolean; canConfirm?:boolean;
 };
 export type Phase4Assignment = Phase3Assignment & {revision:string;controls:Phase4Controls};
 export type Phase4Snapshot = {mode:'phase4';driver:CheckedDriver;assignments:Phase4Assignment[]};
@@ -523,11 +524,18 @@ export function resolveIntegratedPreview(phase4:string|undefined,phase5:string|u
 // Field distribution uses the same role-scoped API as HaulDirect Dispatch.
 const fleetOrigin = 'https://rork-hauldirect.vercel.app';
 const badFleet = (): never => { throw new ConnectionError('invalid-profile'); };
-function evidenceSummary(value: unknown): Phase3Evidence {
+function evidenceSummary(value: unknown, loadId:string, phase:Phase4Phase): Phase3Evidence {
   const s = asObject(value);
   if (!s || !Array.isArray(s.photos) || s.photos.length > 12) return badFleet();
   const signatureRecorded = [s.signerName,s.signedAt,s.signatureKey].every(x => typeof x === 'string' && x.trim());
-  return {photoCount:s.photos.length,signatureRecorded,complete:signatureRecorded && s.photos.length>0};
+  const confirmed = [s.photoConfirmedAt,s.photoConfirmedBy].every(x=>typeof x==='string'&&!!x.trim());
+  const photoRefs:LivePhotoRef[]=[];
+  for(const raw of s.photos){
+    const p=asObject(raw);
+    if(!p||!phase3Id(p.id)||typeof p.key!=='string'||p.key!==`fleet/${loadId}/${phase}/${p.id}.jpg`||photoRefs.some(x=>x.id===p.id))continue;
+    photoRefs.push({id:p.id,key:p.key});
+  }
+  return {photoCount:s.photos.length,signatureRecorded,complete:signatureRecorded && s.photos.length>0,confirmed,photoRefs};
 }
 
 export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapshot {
@@ -551,7 +559,7 @@ export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapsh
     seen.add(load.id);
     const status = PHASE3_STATUSES.find(x => x === load.status);
     if (!status) return badFleet();
-    const pickup = evidenceSummary(load.pickup), delivery = evidenceSummary(load.delivery);
+    const pickup = evidenceSummary(load.pickup,load.id,'pickup'), delivery = evidenceSummary(load.delivery,load.id,'delivery');
     const phase = status === 'en_route' ? 'pickup' : status === 'in_transit' ? 'delivery' : null;
     const current = phase === 'pickup' ? pickup : delivery;
     const advanceTo = status === 'booked' ? 'en_route' :
@@ -572,8 +580,9 @@ export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapsh
         freightWeightLbs:kind==='freight'?positive('freightWeightLbs'):null,freightPieces:kind==='freight'?positive('freightPieces'):null,
         freightPallets:kind==='freight'?positive('freightPallets'):null,equipment:field('equipment')},
       controls:{phase, advanceTo, held:false, bolReady:false, podReady:false,
-        canPhoto:!!phase && !current.complete && current.photoCount<12,
-        canSign:!!phase && !current.signatureRecorded && current.photoCount>0}});
+        canPhoto:!!phase && !current.confirmed && !current.complete && current.photoCount<12,
+        canConfirm:!!phase && !current.confirmed && !current.signatureRecorded && current.photoCount>0 && current.photoRefs?.length===current.photoCount,
+        canSign:!!phase && !!current.confirmed && !current.signatureRecorded && current.photoCount>0}});
   }
   // Prioritize active work above delivered history without altering statuses.
   assignments.sort((a,b)=>Number(a.status==='delivered')-Number(b.status==='delivered')||
@@ -582,7 +591,7 @@ export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapsh
   return {mode:'phase4',driver:{id,name:me.name},assignments};
 }
 
-type FieldChange = {assignment:Phase4Assignment; upload?:Phase4Upload};
+type FieldChange = {assignment:Phase4Assignment; upload?:Phase4Upload; confirmPhase?:Phase4Phase};
 async function checkLiveFleetConfig(input:FirebasePilotInput, request:Requester) {
   assertHaulDirectIdentity(input.identity);
   const config=await requestJson(request,fleetOrigin,'/api/config',undefined,input.signal);
@@ -628,13 +637,20 @@ export async function liveFleet(input:LiveFleetInput, change?:FieldChange, reque
   if(signal?.aborted) throw new ConnectionError('backend-offline');
   const snapshot=await read();
   if(!change)return snapshot;
-  const {assignment,upload}=change;
+  const {assignment,upload,confirmPhase}=change;
+  if(upload && confirmPhase)throw new Phase4Error('evidence_locked');
   const fresh=snapshot.assignments.find(x=>x.id===assignment.id);
   if(!fresh||fresh.driverId!==assignment.driverId||fresh.status!==assignment.status)throw new Phase4Error('stale');
   let body:string|FormData;
   const headers:Record<string,string>={Authorization:'Bearer '+identity.token,Accept:'application/json'};
   if(upload){
     body=evidenceForm(fresh,upload);
+  }else if(confirmPhase){
+    const previous=assignment[confirmPhase].photoRefs??[],current=fresh[confirmPhase].photoRefs??[];
+    if(fresh.controls.phase!==confirmPhase||!fresh.controls.canConfirm||!assignment.controls.canConfirm||
+        previous.length!==current.length||previous.some((p,i)=>p.id!==current[i].id||p.key!==current[i].key))throw new Phase4Error('stale');
+    body=JSON.stringify({action:'confirmEvidence',id:fresh.id,phase:confirmPhase,photoIds:current.map(p=>p.id)});
+    headers['Content-Type']='application/json';
   }else{
     if(!fresh.controls.advanceTo||fresh.controls.advanceTo!==assignment.controls.advanceTo)throw new Phase4Error('evidence_required');
     body=JSON.stringify({action:'advance',id:fresh.id,from:fresh.status});
@@ -650,6 +666,28 @@ export async function liveFleet(input:LiveFleetInput, change?:FieldChange, reque
   if(next.driver.id!==snapshot.driver.id)throw new ConnectionError('identity-mismatch');
   const saved=next.assignments.find(x=>x.id===fresh.id);
   if(!saved || (upload ? (upload.kind==='photo' ? saved[upload.phase].photoCount<=fresh[upload.phase].photoCount :
-      !saved[upload.phase].signatureRecorded) : saved.status!==fresh.controls.advanceTo))throw new Phase4Error('stale');
+      !saved[upload.phase].signatureRecorded) : confirmPhase ? !saved[confirmPhase].confirmed||!saved.controls.canSign : saved.status!==fresh.controls.advanceTo))throw new Phase4Error('stale');
   return next;
+}
+
+// Fetch only a photo belonging to the fresh, role-scoped assignment. The UI
+// keeps one reviewed image in memory, never a public URL or gallery copy.
+export async function readLiveEvidencePhoto(input:LiveFleetInput,assignment:Phase4Assignment,phase:Phase4Phase,id:string,request:Requester=fetch):Promise<ArrayBuffer>{
+  const snapshot=await liveFleet(input,undefined,request);
+  const fresh=snapshot.assignments.find(a=>a.id===assignment.id);
+  if(!fresh||fresh.status!==assignment.status||fresh.driverId!==assignment.driverId||fresh.controls.phase!==phase||!fresh.controls.canConfirm)throw new Phase4Error('stale');
+  const previous=assignment[phase].photoRefs??[],current=fresh[phase].photoRefs??[];
+  if(previous.length!==current.length||previous.some((p,i)=>p.id!==current[i].id||p.key!==current[i].key))throw new Phase4Error('stale');
+  const photo=current.find(p=>p.id===id);
+  if(!photo)throw new Phase4Error('evidence_locked');
+  const url=fleetOrigin+'/api/fleet/file?id='+encodeURIComponent(fresh.id)+'&key='+encodeURIComponent(photo.key);
+  const res=await request(url,{method:'GET',signal:input.signal,credentials:'omit',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+input.identity.token,Accept:'image/jpeg'}});
+  if(res.redirected||(res.url&&res.url!==url))throw new ConnectionError('wrong-backend');
+  if(res.status===401||res.status===403)throw new ConnectionError('session-expired');
+  if(!res.ok||res.headers.get('content-type')?.split(';')[0]!=='image/jpeg')throw new Phase4Error('evidence_unavailable');
+  if(Number(res.headers.get('content-length')||0)>4_500_000)throw new Phase4Error('image_too_large');
+  const bytes=await res.arrayBuffer();
+  const header=new Uint8Array(bytes,0,Math.min(bytes.byteLength,3));
+  if(bytes.byteLength>4_500_000||header[0]!==255||header[1]!==216||header[2]!==255)throw new Phase4Error('invalid_image');
+  return bytes;
 }
