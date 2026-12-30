@@ -160,3 +160,39 @@ test('reassigned and stale shipments never submit a write',async()=>{
   assert.equal(m.calls.length,2);
  }
 });
+
+import {verifyLiveFleetIdentity} from '../hauldirect/connection.ts';
+test('field identity verifies owner without accessing shipments',async()=>{
+ const m=responses(live,{ok:true,email:identity.email});
+ assert.deepEqual(await verifyLiveFleetIdentity({identity},m.request),{id:'owner',name:identity.email});
+ assert.deepEqual(m.calls.map(c=>c.url),['config','operator/me'].map(x=>'https://rork-hauldirect.vercel.app/api/'+x));
+ assert.equal(m.calls[0].init.headers.Authorization,undefined);
+ assert.equal(m.calls[1].init.headers.Authorization,'Bearer '+identity.token);
+});
+test('active driver sign-in uses existing role endpoints and exact email',async()=>{
+ const driver={id:'d1',name:'Driver',email:identity.email,active:true};
+ const m=responses(live,new Response(null,{status:403}),{ok:true,email:identity.email,driver});
+ assert.deepEqual(await verifyLiveFleetIdentity({identity},m.request),{id:'d1',name:'Driver'});
+ assert.deepEqual(m.calls.map(c=>c.url),['config','operator/me','driver/me'].map(x=>'https://rork-hauldirect.vercel.app/api/'+x));
+ for(const bad of [{...driver,active:false},{...driver,email:'wrong@example.invalid'},{...driver,id:'owner'}]){
+  await assert.rejects(verifyLiveFleetIdentity({identity},responses(live,new Response(null,{status:403}),{ok:true,email:identity.email,driver:bad}).request),e=>e.code==='invalid-profile');
+ }
+});
+test('identity rejects wrong backend, expired session, unlisted account and mismatched owner',async()=>{
+ const wrong=responses({...live,firebase:{...live.firebase,projectId:'other'}});
+ await assert.rejects(verifyLiveFleetIdentity({identity},wrong.request),e=>e.code==='wrong-backend');
+ assert.equal(wrong.calls.length,1);
+ for(const status of [401,500]){
+  const m=responses(live,new Response(null,{status}));
+  await assert.rejects(verifyLiveFleetIdentity({identity},m.request));
+  assert.equal(m.calls.length,2);
+ }
+ await assert.rejects(verifyLiveFleetIdentity({identity},responses(live,{ok:true,email:'wrong@example.invalid'}).request),e=>e.code==='identity-mismatch');
+ await assert.rejects(verifyLiveFleetIdentity({identity},responses(live,new Response(null,{status:403}),new Response(null,{status:403})).request),e=>e.code==='driver-not-active');
+});
+test('field screen distinguishes authorized sign-in from transient board failure',()=>{
+ const screen=read('hauldirect/ConnectionApp.tsx');
+ assert.match(screen,/driver=await checkFieldIdentity\(identity\)/);
+ assert.match(screen,/if\(pilot.driver.id!==driver.id\)throw new ConnectionError\('identity-mismatch'\)/);
+ assert.match(screen,/if\(!\(err instanceof ConnectionError\)\|\|err.code!=='backend-offline'\)throw err;/);
+});

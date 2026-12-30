@@ -569,14 +569,41 @@ export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapsh
 }
 
 type FieldChange = {assignment:Phase4Assignment; upload?:Phase4Upload};
-export async function liveFleet(input:FirebasePilotInput, change?:FieldChange, request:Requester=fetch) {
-  const {identity,signal}=input;
-  assertHaulDirectIdentity(identity);
-  const config=await requestJson(request,fleetOrigin,'/api/config',undefined,signal);
+async function checkLiveFleetConfig(input:FirebasePilotInput, request:Requester) {
+  assertHaulDirectIdentity(input.identity);
+  const config=await requestJson(request,fleetOrigin,'/api/config',undefined,input.signal);
   const firebase=asObject(config.firebase);
   if(config.mode!=='live'||firebase?.projectId!==HAULDIRECT_PROJECT_ID||
      firebase.authDomain!==HAULDIRECT_FIREBASE_CONFIG.authDomain ||
      firebase.apiKey!==HAULDIRECT_FIREBASE_CONFIG.apiKey) throw new ConnectionError('wrong-backend');
+}
+
+// Sign-in is independent of the shipment board. Match authorizeFleet's owner
+// precedence, then accept only an active driver tied to this verified email.
+// No assignment data or writes are needed to establish authorized access.
+export async function verifyLiveFleetIdentity(input:FirebasePilotInput, request:Requester=fetch):Promise<CheckedDriver>{
+  await checkLiveFleetConfig(input,request);
+  const {identity,signal}=input;
+  const email=normalizeEmail(identity.email);
+  try {
+    const owner=await requestJson(request,fleetOrigin,'/api/operator/me',identity.token,signal);
+    if(owner.ok!==true||normalizeEmail(owner.email)!==email)throw new ConnectionError('identity-mismatch');
+    return {id:'owner',name:email};
+  } catch(error) {
+    // Only an explicit 403 may fall through to driver authorization.
+    if(!(error instanceof ConnectionError)||error.code!=='driver-not-active')throw error;
+  }
+  const body=await requestJson(request,fleetOrigin,'/api/driver/me',identity.token,signal);
+  const driver=asObject(body.driver);
+  if(body.ok!==true||!driver||driver.active!==true||!phase3Id(driver.id)||driver.id==='owner'||
+      !requiredText(driver.name,320)||normalizeEmail(body.email)!==email||normalizeEmail(driver.email)!==email)
+    throw new ConnectionError('invalid-profile');
+  return {id:driver.id,name:driver.name};
+}
+
+export async function liveFleet(input:FirebasePilotInput, change?:FieldChange, request:Requester=fetch) {
+  const {identity,signal}=input;
+  await checkLiveFleetConfig(input,request);
   const read=async()=>decodeFleet(await requestJson(request,fleetOrigin,'/api/fleet',identity.token,signal),identity);
   if(signal?.aborted) throw new ConnectionError('backend-offline');
   const snapshot=await read();

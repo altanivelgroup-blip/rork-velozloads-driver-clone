@@ -10,7 +10,7 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { AppearanceText as Text } from '../components/AppearanceText';
 import { ActionButton, Card, Hero, Screen, getUiStyles } from '../components/ui';
 import { getHaulDirectAuth, readHaulDirectIdentity } from './firebase-auth';
-import { liveFleet, ConnectionError, normalizeEmail, verifyDriverProfile, verifyFirebaseDriverIdentity, readFirebaseDriverAssignments, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
+import { liveFleet, verifyLiveFleetIdentity, ConnectionError, normalizeEmail, verifyDriverProfile, verifyFirebaseDriverIdentity, readFirebaseDriverAssignments, readPhase3Assignments, type CheckedDriver, type Phase3Snapshot, type AuthIdentity, readPhase4Assignments, advancePhase4, uploadPhase4, downloadPhase4Document, Phase4Error, type Phase4Snapshot, type Phase4Assignment, type Phase4Upload, type Phase4Phase, resolveIntegratedPreview } from './connection';
 import AssignmentBoard from './AssignmentBoard';
 import Phase4Board from './Phase4Board';
 import Phase5Board from './Phase5Board';
@@ -49,6 +49,11 @@ async function checkFirebasePilotIdentity(identity: AuthIdentity): Promise<Check
   const timer = setTimeout(() => abort.abort(), 15_000);
   try { return await verifyFirebaseDriverIdentity({identity,signal:abort.signal}); }
   finally { clearTimeout(timer); }
+}
+async function checkFieldIdentity(identity:AuthIdentity):Promise<CheckedDriver>{
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
+  try{return await verifyLiveFleetIdentity({identity,signal:abort.signal});}
+  finally{clearTimeout(timer);}
 }
 const assignmentUnavailable: Message = {
   en: 'Signed in. The assigned shipments service is not available or could not be verified. No shipments are shown; retry when it is connected.',
@@ -161,7 +166,20 @@ function ConnectionScreen() {
       const identity = await readHaulDirectIdentity(credential.user, false);
       let driver: CheckedDriver | null = null;
       let pilot: PilotSnapshot | null = null;
-      if (firebasePilot) {
+      if(field){
+        driver=await checkFieldIdentity(identity);
+        if(getHaulDirectAuth().currentUser?.uid!==identity.uid)throw new ConnectionError('session-expired');
+        try {
+          pilot=await fetchPilot(identity,driver);
+          if(pilot.driver.id!==driver.id)throw new ConnectionError('identity-mismatch');
+        } catch(err) {
+          // An authorized user may retry after a transient board failure.
+          // Never retain a board or permit operations for a denied/mismatched user.
+          if(!(err instanceof ConnectionError)||err.code!=='backend-offline')throw err;
+          setError(assignmentUnavailable);
+        }
+        if(getHaulDirectAuth().currentUser?.uid!==identity.uid)throw new ConnectionError('session-expired');
+      } else if (firebasePilot) {
         // Sign-in and driver authorization are independent from shipments.
         driver = await checkFirebasePilotIdentity(identity);
         if (getHaulDirectAuth().currentUser?.uid !== identity.uid) throw new ConnectionError('session-expired');
