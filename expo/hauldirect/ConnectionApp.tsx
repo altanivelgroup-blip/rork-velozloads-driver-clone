@@ -84,6 +84,8 @@ function connectionMessage(error: unknown): Message {
       return { en: 'Too many attempts. Wait before trying again.', es: 'Demasiados intentos. Espera antes de volver a intentarlo.' };
     case 'session-expired':
       return { en: 'Your session expired. Please sign in again.', es: 'Tu sesión expiró. Inicia sesión nuevamente.' };
+    case 'backend-update-required':
+      return {en:'HaulDirect Dispatch needs the matching backend release before this field app can connect. Your password is not the problem.',es:'El despacho de HaulDirect requiere la versión compatible del servidor. Tu contraseña no es el problema.'};
     case 'wrong-backend':
     case 'firebase-config':
     case 'identity-mismatch':
@@ -286,14 +288,14 @@ function ConnectionScreen() {
       const result=await fn({apiOrigin:phase4Origin,identity,signal:abort.signal,expectedDriverId:session.driver.id});
       if(!activeSession())throw new ConnectionError('session-expired');
       if(result&&typeof result==='object'&&'mode' in result&&result.mode==='phase4'){
-        const pilot=result as Phase4Snapshot;
-        if(pilot.driver.id!==session.driver.id)throw new ConnectionError('identity-mismatch');
+        const pilot=result as unknown as Phase4Snapshot;
+        if(!pilot.driver||!Array.isArray(pilot.assignments)||pilot.driver.id!==session.driver.id)throw new ConnectionError('identity-mismatch');
         if(foreground.current)setSession(current=>current?.uid===identity.uid?{...current,pilot,driver:pilot.driver}:null);
       }
       return result;
     }catch(err){
       setError(connectionMessage(err));setSession(current=>current?{...current,pilot:null}:null);
-      if(err instanceof ConnectionError&&['session-expired','driver-not-active','identity-mismatch','wrong-backend','invalid-profile'].includes(err.code)){
+      if(err instanceof ConnectionError&&['session-expired','driver-not-active','identity-mismatch','wrong-backend','backend-update-required','invalid-profile'].includes(err.code)){
         setSession(null);setCapture(false);try{await signOut(getHaulDirectAuth());}catch{}
       }
       throw err;

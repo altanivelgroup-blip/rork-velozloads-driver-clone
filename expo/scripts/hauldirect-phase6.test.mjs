@@ -19,7 +19,8 @@ test('unique HaulDirect identifiers, dedicated EAS project, background location 
   const app=JSON.parse(read('app.json')).expo;
   assert.equal(app.slug,'hauldirect-driver');assert.equal(app.name,'HaulDirect Driver');assert.equal(app.ios.bundleIdentifier,'com.hauldirect.driver');assert.equal(app.android.package,'com.hauldirect.driver');assert.equal(app.scheme,'hauldirect-driver');
   assert.equal(app.extra?.eas?.projectId,'d11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b');assert.equal(app.updates?.url,undefined);
-  assert.doesNotMatch(JSON.stringify(app),/veloz|rork|remote-notification|ACCESS_BACKGROUND_LOCATION|FOREGROUND_SERVICE_LOCATION|expo-task-manager|expo-notifications/i);
+  assert.doesNotMatch(JSON.stringify({...app,android:{...app.android,blockedPermissions:undefined}}),/veloz|rork|remote-notification|ACCESS_BACKGROUND_LOCATION|FOREGROUND_SERVICE_LOCATION|expo-task-manager|expo-notifications/i);
+  for(const permission of ['RECORD_AUDIO','ACCESS_BACKGROUND_LOCATION','FOREGROUND_SERVICE_LOCATION','POST_NOTIFICATIONS','SYSTEM_ALERT_WINDOW'])assert.ok(app.android.blockedPermissions.includes('android.permission.'+permission));
   assert.match(app.ios.infoPlist.NSCameraUsageDescription,/HaulDirect/);assert.equal(app.plugins.find(x=>Array.isArray(x)&&x[0]==='expo-image-picker')[1].microphonePermission,false);
 });
 test('unset Phase 5 preserves standalone checkpoints, mismatched/unapproved integrated origin fails closed',()=>{
@@ -91,7 +92,7 @@ const signed={...confirmed,signedAt:'2026-12-29',signatureKey:'signature',signer
 const load={id:'load1',reference:'FL-12',driverId:'d1',status:'en_route',shipmentKind:'freight',commodity:'Tools',pickup:empty,delivery:empty};
 const fleet=(row=load)=>({me:{role:'driver',driverId:'d1',name:'Driver'},loads:[row]});
 const decode=row=>decodeFleet(fleet(row),identity).assignments[0];
-const live={mode:'live',firebase:HAULDIRECT_FIREBASE_CONFIG};
+const live={mode:'live',firebase:HAULDIRECT_FIREBASE_CONFIG,fieldApiVersion:1};
 function responses(...values){
   const calls=[];
   const request=async(url,init)=>{
@@ -465,4 +466,22 @@ test('tracking stays foreground-only and uses actual live GPS client rather than
  assert.match(ui,/requestForegroundPermissionsAsync/);assert.match(ui,/getCurrentPositionAsync/);
  assert.match(ui,/job\.current\?\.abort\(\)/);assert.match(ui,/liveTrackingClient\.command/);
  assert.doesNotMatch(ui,/phase5Client|startLocationUpdatesAsync|TaskManager|veloz-os|SOS/);
+});
+
+import {FIELD_API_VERSION} from '../hauldirect/connection.ts';
+import {fieldBackendIssues,verifyFieldBackend,fieldApiVersion,fieldOrigin} from './verify-hauldirect-field-readiness.mjs';
+test('field release gate rejects outdated backend before sending any credentials',async()=>{
+ assert.equal(fieldApiVersion,FIELD_API_VERSION);
+ const old=responses({...live,fieldApiVersion:undefined});
+ await assert.rejects(verifyLiveFleetIdentity({identity},old.request),e=>e.code==='backend-update-required');
+ assert.equal(old.calls.length,1);
+ assert.equal(old.calls[0].init.headers.Authorization,undefined);
+ assert.deepEqual(fieldBackendIssues(live),[]);
+ assert.ok(fieldBackendIssues({...live,fieldApiVersion:undefined}).length);
+ assert.ok(fieldBackendIssues({...live,firebase:{...live.firebase,apiKey:'other'}}).length);
+ const m=responses(live);
+ assert.deepEqual(await verifyFieldBackend(m.request),[]);
+ assert.equal(m.calls[0].url,fieldOrigin+'/api/config');
+ assert.equal(m.calls[0].init.headers.Authorization,undefined);
+ assert.ok((await verifyFieldBackend(responses({...live,fieldApiVersion:0}).request)).length);
 });

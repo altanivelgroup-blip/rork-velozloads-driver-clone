@@ -129,6 +129,6 @@ export default function LiveTrackingBoard({uid,driverId,foreground,isSessionActi
     {foreground&&sharing?<ActionButton label={tr('Stop GPS sharing','Detener GPS')} tone="black" onPress={()=>void stop()}/>:<ActionButton label={starting?tr('Starting GPS…','Iniciando GPS…'):tr('Start GPS sharing','Compartir GPS')} disabled={!foreground||busy||starting||!selected} tone="blue" onPress={()=>void start()}/>}
     <ActionButton label={tr('Refresh GPS assignments','Actualizar envíos GPS')} disabled={!foreground||busy||starting} tone="black" onPress={()=>void refresh()}/>
     {sharing&&last!==null?<View style={{paddingTop:8}}><Text style={{color:palette.green,fontWeight:'800'}}>{tr('Last confirmed fix: ','Última posición confirmada: ')}{new Date(last).toLocaleTimeString()}</Text></View>:null}
-    {note?<Text accessibilityRole="status" style={{color:sharing?palette.green:palette.muted,marginTop:8}}>{note}</Text>:null}
+    {note?<Text accessibilityLiveRegion="polite" style={{color:sharing?palette.green:palette.muted,marginTop:8}}>{note}</Text>:null}
   </Card>;
 }

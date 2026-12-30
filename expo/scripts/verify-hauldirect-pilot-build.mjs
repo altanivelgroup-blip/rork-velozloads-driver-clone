@@ -1,6 +1,7 @@
 // EAS pre-install safety interlock. No network or automatic project creation.
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {verifyFieldBackend} from './verify-hauldirect-field-readiness.mjs';
 export const approvedPilotOrigin='https://us-central1-hauldirect-16e5a.cloudfunctions.net';
 export function pilotBuildIssues(app,eas,env){
   const issues=[];
@@ -30,6 +31,7 @@ export function pilotBuildIssues(app,eas,env){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8')).expo,eas=JSON.parse(readFileSync(new URL('../eas.json',import.meta.url),'utf8'));
   const issues=pilotBuildIssues(app,eas,process.env);
+  if(!issues.length&&process.env.EAS_BUILD_PROFILE==='hauldirect-field')issues.push(...await verifyFieldBackend());
   if(issues.length){console.error('HaulDirect internal build blocked:');issues.forEach(s=>console.error('- '+s));process.exitCode=1;}
-  else console.log('HaulDirect isolated pilot build configuration checks passed. No live connectivity implied.');
+  else console.log('HaulDirect isolated build configuration checks passed. Authenticated device tests remain required.');
 }

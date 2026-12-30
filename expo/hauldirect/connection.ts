@@ -36,6 +36,7 @@ export function selectHaulDirectApp<T extends { name: string; options: unknown }
 export type ConnectionErrorCode =
   | 'firebase-config'
   | 'identity-mismatch'
+  | 'backend-update-required'
   | 'backend-not-configured'
   | 'wrong-backend'
   | 'backend-offline'
@@ -598,6 +599,7 @@ export function decodeFleet(body: unknown, identity: AuthIdentity): Phase4Snapsh
 }
 
 type FieldChange = {assignment:Phase4Assignment; upload?:Phase4Upload; confirmPhase?:Phase4Phase};
+export const FIELD_API_VERSION=1;
 async function checkLiveFleetConfig(input:FirebasePilotInput, request:Requester) {
   assertHaulDirectIdentity(input.identity);
   const config=await requestJson(request,fleetOrigin,'/api/config',undefined,input.signal);
@@ -605,6 +607,7 @@ async function checkLiveFleetConfig(input:FirebasePilotInput, request:Requester)
   if(config.mode!=='live'||firebase?.projectId!==HAULDIRECT_PROJECT_ID||
      firebase.authDomain!==HAULDIRECT_FIREBASE_CONFIG.authDomain ||
      firebase.apiKey!==HAULDIRECT_FIREBASE_CONFIG.apiKey) throw new ConnectionError('wrong-backend');
+  if(config.fieldApiVersion!==FIELD_API_VERSION)throw new ConnectionError('backend-update-required');
 }
 
 // Sign-in is independent of the shipment board. Match authorizeFleet's owner
