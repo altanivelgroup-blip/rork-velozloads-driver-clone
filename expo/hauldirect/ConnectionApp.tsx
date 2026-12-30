@@ -15,6 +15,7 @@ import AssignmentBoard from './AssignmentBoard';
 import Phase4Board from './Phase4Board';
 import Phase5Board from './Phase5Board';
 import EquipmentProfile from './EquipmentProfile';
+import LiveMessageCenter from './LiveMessageCenter';
 
 const field = process.env.EXPO_PUBLIC_HAULDIRECT_FIELD === '1';
 const firebasePilot = process.env.EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT === '1';
@@ -134,6 +135,7 @@ function ConnectionScreen() {
   const captureLock=useRef(false);
   const [capturing,setCapturing]=useState(false);
   const [profileOpen,setProfileOpen]=useState(false);
+  const [messagesOpen,setMessagesOpen]=useState(false);
   const setCapture=(active:boolean)=>{captureLock.current=active;setCapturing(active);};
   const foreground = useRef(AppState.currentState === 'active' || AppState.currentState == null);
   const [isForeground,setIsForeground] = useState(foreground.current);
@@ -148,6 +150,7 @@ function ConnectionScreen() {
     return ()=>listener.remove();
   },[]);
 
+  useEffect(()=>{if(!isForeground&&messagesOpen){setMessagesOpen(false);setCapture(false);}},[isForeground,messagesOpen]);
   useEffect(()=>{if(!isForeground&&profileOpen){setProfileOpen(false);setCapture(false);}},[isForeground,profileOpen]);
   async function onSignIn() {
     if (running.current || (error && !password)) return;
@@ -382,6 +385,7 @@ function ConnectionScreen() {
                     : tr('Driver profile not connected yet.', 'El perfil de conductor todavía no está conectado.')}
                 </Text>
                 {field&&session.driver?<ActionButton label={tr('Profile · Equipment inventory','Perfil · Inventario de equipo')} tone="black" disabled={busy||capturing||!isForeground} onPress={()=>{setCapture(true);setProfileOpen(true);}}/>:null}
+                {field&&session.driver?<ActionButton label={tr('Message Center','Centro de mensajes')} tone="black" disabled={busy||capturing||!isForeground} onPress={()=>{setCapture(true);setMessagesOpen(true);}}/>:null}
                 <ActionButton label={tr('Sign out', 'Cerrar sesión')} tone="blue" disabled={busy||capturing} onPress={onSignOut} />
               </>
             ) : (
@@ -420,6 +424,7 @@ function ConnectionScreen() {
           </Card>}
         </ScrollView>
       </Screen>
+      {field&&session?.driver&&messagesOpen&&isForeground?<LiveMessageCenter key={session.uid+':'+session.driver.id} uid={session.uid} driverId={session.driver.id} isSessionActive={activeSession} onClose={()=>{setMessagesOpen(false);setCapture(false);}}/>:null}
       {field&&session?.driver&&profileOpen&&isForeground?<EquipmentProfile key={session.uid+':'+session.driver.id} onLoad={onEquipment} onClose={()=>{setProfileOpen(false);setCapture(false);}}/>:null}
     </SafeAreaView>
   );

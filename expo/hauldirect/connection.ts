@@ -797,3 +797,96 @@ export async function downloadLiveFleetDocument(input:LiveFleetInput,assignment:
   if(bytes.byteLength<5||String.fromCharCode(...new Uint8Array(bytes,0,5))!=='%PDF-')throw new Phase4Error('document_unavailable');
   return bytes;
 }
+
+
+// Live Message Center shares the web's conversations/messages collections.
+// No Phase 5 pilot, GPS or cross-project endpoints are used.
+export type LiveConversation={source:'fleet'|'request';id:string;driverId:string;key:string;reference:string;vehicle:string;driver:string;status:string;closed:boolean;lastMessage:string;lastAt:string;unread:boolean};
+export type LiveMessage={id:string;body:string;sender:'owner'|'driver';author:string;at:string;read:boolean};
+export type LiveMessageList={version:1;role:'owner'|'driver';driverId:string;conversations:LiveConversation[]};
+export type LiveMessageThread={version:1;role:'owner'|'driver';driverId:string;conversation:LiveConversation;messages:LiveMessage[];limited:boolean};
+export type LiveMessageAction={action:'send';body:string;nonce:string}|{action:'read';seenAt:string};
+export class LiveMessageError extends Error {
+  readonly code:string;
+  constructor(code:string){super(code);this.code=code;this.name='HaulDirectLiveMessageError';}
+}
+const invalidMessage=():never=>{throw new LiveMessageError('invalid_messages');};
+const messageScope=(a:LiveConversation)=>a.key+':'+a.driverId;
+const dateString=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v));
+const noncePattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+function messageIdentity(body:Json,expected:string){
+  const role=expected==='owner'?'owner':'driver';
+  if(!phase3Id(expected)||body.version!==1||body.driverId!==expected||body.role!==role)throw new ConnectionError('identity-mismatch');
+  return {version:1 as const,role:role as 'owner'|'driver',driverId:expected};
+}
+function messageConversation(raw:unknown,expected:string):LiveConversation{
+  const a=asObject(raw);
+  if(!a||(a.source!=='fleet'&&a.source!=='request')||!phase3Id(a.id)||!phase3Id(a.driverId)||a.driverId==='owner'||
+     (expected!=='owner'&&a.driverId!==expected)||a.key!==a.source+':'+a.id||
+     !requiredText(a.reference,128)||!bounded(a.vehicle,500)||!requiredText(a.driver,320)||
+     !requiredText(a.status,40)||!(a.source==='fleet'?['booked','en_route','in_transit','delivered']:['confirmed','picked_up','in_transit','delivered']).includes(a.status)||
+     a.closed!==(a.status==='delivered')||typeof a.unread!=='boolean'||!bounded(a.lastMessage,2000)||
+     !(a.lastAt===''||dateString(a.lastAt)))return invalidMessage();
+  return {source:a.source,id:a.id,driverId:a.driverId,key:a.key,reference:a.reference,vehicle:a.vehicle,driver:a.driver,status:a.status,closed:a.closed,lastMessage:a.lastMessage,lastAt:a.lastAt,unread:a.unread};
+}
+export function decodeLiveMessageList(raw:unknown,expected:string):LiveMessageList{
+  const b=asObject(raw);if(!b||!Array.isArray(b.conversations)||b.conversations.length>2000)return invalidMessage();
+  const actor=messageIdentity(b,expected),seen=new Set<string>();
+  const conversations=b.conversations.map(row=>{const a=messageConversation(row,expected);if(seen.has(a.key))return invalidMessage();seen.add(a.key);return a;});
+  return {...actor,conversations};
+}
+export function decodeLiveMessageThread(raw:unknown,expected:string,assignment:LiveConversation):LiveMessageThread{
+  const b=asObject(raw);if(!b||!Array.isArray(b.messages)||b.messages.length>1000||typeof b.limited!=='boolean')return invalidMessage();
+  const actor=messageIdentity(b,expected),conversation=messageConversation(b.conversation,expected);
+  if(messageScope(conversation)!==messageScope(assignment))throw new LiveMessageError('stale_assignment');
+  const seen=new Set<string>();
+  const messages=b.messages.map(raw=>{
+    const m=asObject(raw);
+    if(!m||!phase3Id(m.id)||seen.has(m.id)||!requiredText(m.body,2000)||(m.sender!=='owner'&&m.sender!=='driver')||
+       !requiredText(m.author,320)||!dateString(m.at)||typeof m.read!=='boolean')return invalidMessage();
+    seen.add(m.id);return {id:m.id,body:m.body,sender:m.sender as 'owner'|'driver',author:m.author,at:m.at,read:m.read};
+  });
+  return {...actor,conversation,messages,limited:b.limited};
+}
+const messagesPath='/api/fleet/messages';
+function threadPath(a:LiveConversation){return messagesPath+'?source='+a.source+'&id='+encodeURIComponent(a.id)+'&expectedDriverId='+encodeURIComponent(a.driverId);}
+async function messageRequest(input:LiveFleetInput,request:Requester,path:string,body?:Record<string,unknown>){
+  if(input.signal?.aborted)throw new ConnectionError('backend-offline');
+  const url=fleetOrigin+path;let response:Response;
+  try{response=await request(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+input.identity.token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:input.signal,redirect:'error',credentials:'omit',cache:'no-store'});}catch{throw new ConnectionError('backend-offline');}
+  if(response.redirected||(response.url&&response.url!==url))throw new ConnectionError('wrong-backend');
+  if(response.status===401)throw new ConnectionError('session-expired');
+  if(response.status===403||response.status===409)throw new LiveMessageError('stale_assignment');
+  if(!response.ok)throw new LiveMessageError('message_unavailable');
+  let data:unknown;try{data=await response.json();}catch{return invalidMessage();}
+  return data;
+}
+export const liveMessageClient={
+  async list(input:LiveFleetInput,request:Requester=fetch){
+    await checkLiveFleetConfig(input,request);
+    return decodeLiveMessageList(await messageRequest(input,request,messagesPath),input.expectedDriverId);
+  },
+  async thread(input:LiveFleetInput,assignment:LiveConversation,request:Requester=fetch){
+    await checkLiveFleetConfig(input,request);
+    const a=messageConversation(assignment,input.expectedDriverId);
+    return decodeLiveMessageThread(await messageRequest(input,request,threadPath(a)),input.expectedDriverId,a);
+  },
+  async mutate(input:LiveFleetInput,assignment:LiveConversation,action:LiveMessageAction,request:Requester=fetch){
+    await checkLiveFleetConfig(input,request);
+    const a=messageConversation(assignment,input.expectedDriverId);
+    const fresh=decodeLiveMessageThread(await messageRequest(input,request,threadPath(a)),input.expectedDriverId,a);
+    let payload:Record<string,unknown>;
+    if(action.action==='send'){
+      if(fresh.conversation.closed||!requiredText(action.body.trim(),2000)||!noncePattern.test(action.nonce))throw new LiveMessageError('message_locked');
+      payload={action:'send',body:action.body.trim(),nonce:action.nonce};
+    }else{
+      if(!dateString(action.seenAt)||!fresh.messages.some(m=>m.at===action.seenAt))throw new LiveMessageError('stale_assignment');
+      payload={action:'read',seenAt:action.seenAt};
+    }
+    const ack=asObject(await messageRequest(input,request,messagesPath,{...payload,source:a.source,id:a.id,expectedDriverId:a.driverId}));
+    if(!ack||ack.ok!==true||(action.action==='send'&&!(typeof ack.messageId==='string'&&/^[a-f0-9]{64}$/.test(ack.messageId))))throw new LiveMessageError('message_unconfirmed');
+    const next=decodeLiveMessageThread(await messageRequest(input,request,threadPath(a)),input.expectedDriverId,a);
+    if(action.action==='send'&&!next.messages.some(m=>m.id===ack.messageId&&m.sender===next.role&&m.body===action.body.trim()))throw new LiveMessageError('message_unconfirmed');
+    return next;
+  }
+};

@@ -359,3 +359,62 @@ test('field board uses live document actions without pilot fallback',()=>{
  assert.match(read('hauldirect/ConnectionApp.tsx'),/field\?downloadLiveFleetDocument\(input,a,p\):downloadPhase4Document/);
  assert.match(read('hauldirect/Phase4Board.tsx'),/props.live\?tr\('Open BOL'/);
 });
+
+import {decodeLiveMessageList,decodeLiveMessageThread,liveMessageClient} from '../hauldirect/connection.ts';
+const chat={source:'fleet',id:'load1',driverId:'d1',key:'fleet:load1',reference:'FL-12',vehicle:'Cargo',driver:'Driver',status:'en_route',closed:false,lastMessage:'',lastAt:'',unread:false};
+const chatList={version:1,role:'driver',driverId:'d1',conversations:[chat]};
+const chatThread={version:1,role:'driver',driverId:'d1',conversation:chat,messages:[],limited:false};
+const chatInput={identity,expectedDriverId:'d1'};
+const chatNonce='12345678-1234-4abc-8abc-123456789abc',msgId='a'.repeat(64);
+const storedMsg={id:msgId,body:'At pickup',sender:'driver',author:'Driver',at:'2026-12-30T10:00:00Z',read:false};
+test('live messages enforce backend version, identity, source and unique assignment scope',()=>{
+ assert.equal(decodeLiveMessageList(chatList,'d1').conversations[0].id,'load1');
+ for(const value of [{...chatList,version:undefined},{...chatList,driverId:'other'},{...chatList,role:'owner'},{...chatList,conversations:[{...chat,driverId:'other'}]},{...chatList,conversations:[chat,chat]}])assert.throws(()=>decodeLiveMessageList(value,'d1'));
+ assert.equal(decodeLiveMessageList({...chatList,role:'owner',driverId:'owner'},'owner').conversations[0].driverId,'d1');
+ assert.throws(()=>decodeLiveMessageThread({...chatThread,conversation:{...chat,id:'load2',key:'fleet:load2'}},'d1',chat));
+});
+test('live driver sends to actual shared message center and confirms stored message',async()=>{
+ const m=responses(live,chatThread,{ok:true,messageId:msgId},{...chatThread,messages:[storedMsg]});
+ const result=await liveMessageClient.mutate(chatInput,chat,{action:'send',body:' At pickup ',nonce:chatNonce},m.request);
+ assert.deepEqual(result.messages,[storedMsg]);
+ assert.equal(m.calls[0].init.headers.Authorization,undefined);
+ assert.equal(m.calls[1].url,'https://rork-hauldirect.vercel.app/api/fleet/messages?source=fleet&id=load1&expectedDriverId=d1');
+ assert.equal(m.calls[2].url,'https://rork-hauldirect.vercel.app/api/fleet/messages');
+ assert.equal(m.calls[2].init.headers.Authorization,'Bearer '+identity.token);
+ assert.deepEqual(JSON.parse(m.calls[2].init.body),{action:'send',body:'At pickup',nonce:chatNonce,source:'fleet',id:'load1',expectedDriverId:'d1'});
+});
+test('owner receives and reads actual assigned driver message, then replies using same thread',async()=>{
+ const ownerInput={identity,expectedDriverId:'owner'},ownerThread={...chatThread,role:'owner',driverId:'owner',messages:[storedMsg]};
+ const read=responses(live,ownerThread,{ok:true},ownerThread);
+ await liveMessageClient.mutate(ownerInput,chat,{action:'read',seenAt:storedMsg.at},read.request);
+ assert.deepEqual(JSON.parse(read.calls[2].init.body),{action:'read',seenAt:storedMsg.at,source:'fleet',id:'load1',expectedDriverId:'d1'});
+ const reply={...storedMsg,id:'b'.repeat(64),sender:'owner',author:'Dispatch',body:'Received'};
+ const send=responses(live,ownerThread,{ok:true,messageId:reply.id},{...ownerThread,messages:[storedMsg,reply]});
+ assert.equal((await liveMessageClient.mutate(ownerInput,chat,{action:'send',body:'Received',nonce:chatNonce},send.request)).messages[1].body,'Received');
+});
+test('message send fails closed on delivered transport, reassignment, unverified acknowledgement or wrong backend',async()=>{
+ const sent={action:'send',body:'At pickup',nonce:chatNonce};
+ const closed={...chat,status:'delivered',closed:true};
+ const m=responses(live,{...chatThread,conversation:closed});
+ await assert.rejects(liveMessageClient.mutate(chatInput,closed,sent,m.request),e=>e.code==='message_locked');assert.equal(m.calls.length,2);
+ const foreign=responses(live,{...chatThread,conversation:{...chat,driverId:'other'}});
+ await assert.rejects(liveMessageClient.mutate(chatInput,chat,sent,foreign.request));assert.equal(foreign.calls.length,2);
+ const unconfirmed=responses(live,chatThread,{ok:true,messageId:msgId},chatThread);
+ await assert.rejects(liveMessageClient.mutate(chatInput,chat,sent,unconfirmed.request),e=>e.code==='message_unconfirmed');
+ const wrong=responses({...live,firebase:{...live.firebase,projectId:'other'}});
+ await assert.rejects(liveMessageClient.list(chatInput,wrong.request),e=>e.code==='wrong-backend');assert.equal(wrong.calls.length,1);
+});
+test('read receipt cannot mark unseen message or cross into another shipment',async()=>{
+ const m=responses(live,chatThread);
+ await assert.rejects(liveMessageClient.mutate(chatInput,chat,{action:'read',seenAt:storedMsg.at},m.request));assert.equal(m.calls.length,2);
+ const req={...chat,source:'request',key:'request:load1',status:'confirmed'};
+ const r=responses(live,{...chatThread,conversation:req});
+ await liveMessageClient.thread(chatInput,req,r.request);assert.match(r.calls[1].url,/source=request&/);
+});
+test('field message center is independently mounted and does not use pilot or GPS',()=>{
+ const app=read('hauldirect/ConnectionApp.tsx'),ui=read('hauldirect/LiveMessageCenter.tsx');
+ assert.match(app,/field&&session\?\.driver&&messagesOpen&&isForeground/);
+ assert.match(ui,/job\.current\?\.abort\(\)/);
+ assert.match(ui,/liveMessageClient\.mutate/);
+ assert.doesNotMatch(ui,/phase5Client|expo-location|veloz-os|firebase\/firestore/);
+});
