@@ -15,7 +15,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.hauldirect.driver",
+      "bundleIdentifier": "com.altanivelgroup.hauldirect.driver",
       "buildNumber": "13",
       "config": {
         "usesNonExemptEncryption": false
