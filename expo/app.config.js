@@ -6,7 +6,7 @@ module.exports = ({ config }) => {
   }
   if (config.name !== 'HaulDirect Driver' || config.slug !== 'hauldirect-driver' ||
       config.scheme !== 'hauldirect-driver' ||
-      config.android?.package !== 'com.hauldirect.driver' ||
+      config.android?.package !== 'com.altanivelgroup.hauldirect.driver' ||
       config.ios?.bundleIdentifier !== 'com.altanivelgroup.hauldirect.driver') {
     throw new Error('HaulDirect pilot app identity mismatch.');
   }
