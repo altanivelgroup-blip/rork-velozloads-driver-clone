@@ -103,12 +103,24 @@ function asObject(value: unknown): Json | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Json : null;
 }
 
+// whatwg-fetch on React Native rewrites no-store/no-cache GET URLs to add
+// ?_=<timestamp>. Use HTTP cache directives there so the exact response URL
+// remains verifiable. Keep browser fetch's cache policy and CORS behavior.
+function requestNoStore(request: Requester, url: string, init: RequestInit): Promise<Response> {
+  if (typeof navigator !== 'undefined' && navigator.product === 'ReactNative' &&
+      (init.method === 'GET' || init.method === 'HEAD')) {
+    const headers = { ...init.headers, 'Cache-Control': 'no-store, no-cache', Pragma: 'no-cache' };
+    return request(url, { ...init, headers });
+  }
+  return request(url, { ...init, cache: 'no-store' });
+}
+
 async function requestJson(request: Requester, origin: string, path: string, token?: string, signal?: AbortSignal) {
   const url = origin + path;
   let response: Response;
   try {
-    response = await request(url, {
-      method: 'GET', redirect: 'error', cache: 'no-store', credentials: 'omit', signal,
+    response = await requestNoStore(request,url, {
+      method: 'GET', redirect: 'error', credentials: 'omit', signal,
       headers: { Accept: 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     });
   } catch {
@@ -345,7 +357,7 @@ async function phase4Request(input:Phase4Input,request:Requester,path:string,ini
   if(input.signal?.aborted)throw new ConnectionError('backend-offline');
   let response:Response;
   try{
-    response=await request(url,{...init,method:init?.method??'GET',redirect:'error',cache:'no-store',credentials:'omit',signal:input.signal,
+    response=await requestNoStore(request,url,{...init,method:init?.method??'GET',redirect:'error',credentials:'omit',signal:input.signal,
       headers:{Accept:'application/json, application/pdf',...(init?.headers??{}),Authorization:'Bearer '+input.identity.token}});
   }catch{throw new ConnectionError('backend-offline');}
   if(response.redirected||(response.url&&response.url!==url))throw new ConnectionError('wrong-backend');
@@ -479,7 +491,7 @@ export function createPhase5Client(approvedOrigins:readonly string[]){
     if(input.signal?.aborted)throw new ConnectionError('backend-offline');
     const url=origin+'/api/driver/phase5'+path;
     let response:Response;
-    try{response=await request(url,{method:body?'POST':'GET',redirect:'error',cache:'no-store',credentials:'omit',signal:input.signal,headers:{Accept:'application/json',Authorization:'Bearer '+input.identity.token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}
+    try{response=await requestNoStore(request,url,{method:body?'POST':'GET',redirect:'error',credentials:'omit',signal:input.signal,headers:{Accept:'application/json',Authorization:'Bearer '+input.identity.token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}
     catch{throw new ConnectionError('backend-offline');}
     if(response.redirected||response.url&&response.url!==url)throw new ConnectionError('wrong-backend');
     if(response.status===401)throw new ConnectionError('session-expired');if(response.status===403)throw new ConnectionError('driver-not-active');
@@ -690,7 +702,7 @@ export async function readLiveEvidencePhoto(input:LiveFleetInput,assignment:Phas
   const photo=current.find(p=>p.id===id);
   if(!photo)throw new Phase4Error('evidence_locked');
   const url=fleetOrigin+'/api/fleet/file?id='+encodeURIComponent(fresh.id)+'&key='+encodeURIComponent(photo.key);
-  const res=await request(url,{method:'GET',signal:input.signal,credentials:'omit',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+input.identity.token,Accept:'image/jpeg'}});
+  const res=await requestNoStore(request,url,{method:'GET',signal:input.signal,credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+input.identity.token,Accept:'image/jpeg'}});
   if(res.redirected||(res.url&&res.url!==url))throw new ConnectionError('wrong-backend');
   if(res.status===401||res.status===403)throw new ConnectionError('session-expired');
   if(!res.ok||res.headers.get('content-type')?.split(';')[0]!=='image/jpeg')throw new Phase4Error('evidence_unavailable');
@@ -789,7 +801,7 @@ export async function downloadLiveFleetDocument(input:LiveFleetInput,assignment:
   if(!fresh||fresh.driverId!==assignment.driverId||!ready(fresh)||fresh.controls.held)throw new Phase4Error('document_locked');
   if(input.signal?.aborted)throw new ConnectionError('backend-offline');
   const url=fleetOrigin+'/api/fleet/file?id='+encodeURIComponent(fresh.id)+'&document='+phase;
-  const res=await request(url,{method:'GET',signal:input.signal,credentials:'omit',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+input.identity.token,Accept:'application/pdf'}});
+  const res=await requestNoStore(request,url,{method:'GET',signal:input.signal,credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+input.identity.token,Accept:'application/pdf'}});
   if(res.redirected||(res.url&&res.url!==url))throw new ConnectionError('wrong-backend');
   if(res.status===401||res.status===403)throw new ConnectionError('session-expired');
   if(res.status===413)throw new Phase4Error('document_too_large');
@@ -856,7 +868,7 @@ function threadPath(a:LiveConversation){return messagesPath+'?source='+a.source+
 async function messageRequest(input:LiveFleetInput,request:Requester,path:string,body?:Record<string,unknown>){
   if(input.signal?.aborted)throw new ConnectionError('backend-offline');
   const url=fleetOrigin+path;let response:Response;
-  try{response=await request(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+input.identity.token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:input.signal,redirect:'error',credentials:'omit',cache:'no-store'});}catch{throw new ConnectionError('backend-offline');}
+  try{response=await requestNoStore(request,url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+input.identity.token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:input.signal,redirect:'error',credentials:'omit'});}catch{throw new ConnectionError('backend-offline');}
   if(response.redirected||(response.url&&response.url!==url))throw new ConnectionError('wrong-backend');
   if(response.status===401)throw new ConnectionError('session-expired');
   if(response.status===403||response.status===409)throw new LiveMessageError('stale_assignment');
