@@ -16,7 +16,7 @@ export function pilotBuildIssues(app,eas,env){
       (env.EAS_BUILD_PLATFORM==='ios'&&(!/^\d+$/.test(String(app.ios?.buildNumber))||Number(app.ios.buildNumber)<13)))) issues.push('Invalid store platform or build version');
   if(!field && env.EXPO_PUBLIC_HAULDIRECT_FIELD)issues.push('Field mode cannot run in pilot');
   const project=app.extra?.eas?.projectId,approved=env.HD_APPROVED_EAS_PROJECT_ID;
-  if(app.name!=='HaulDirect Driver'||app.slug!=='hauldirect-driver'||app.ios?.bundleIdentifier!=='com.altanivelgroup.hauldirect.driver'||app.android?.package!=='com.hauldirect.driver'||app.scheme!=='hauldirect-driver')issues.push('App identity mismatch');
+  if(app.name!=='HaulDirect Driver'||app.slug!=='hauldirect-driver'||app.ios?.bundleIdentifier!=='com.altanivelgroup.hauldirect.driver'||app.android?.package!=='com.altanivelgroup.hauldirect.driver'||app.scheme!=='hauldirect-driver')issues.push('App identity mismatch');
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(project??'')||project!==approved)issues.push('Dedicated HaulDirect EAS project has not been explicitly linked and approved');
   if(app.updates?.url||app.ios?.infoPlist?.UIBackgroundModes?.length||app.android?.permissions?.some(p=>/BACKGROUND_LOCATION|FOREGROUND_SERVICE_LOCATION/.test(p)))issues.push('Inherited updates or background capability detected');
   const profiles=Object.keys(eas.build??{});
