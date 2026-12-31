@@ -5,14 +5,16 @@ import {APPROVED_PHASE4_PREVIEW_ORIGINS,APPROVED_PHASE5_PREVIEW_ORIGINS,APPROVED
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const config=()=>({mode:'live',firebase:{projectId:HAULDIRECT_PROJECT_ID,authDomain:HAULDIRECT_FIREBASE_CONFIG.authDomain}});
 const identity={uid:'uid-a',email:'fixture@example.invalid',token:'never-transmit',claims:{aud:HAULDIRECT_PROJECT_ID,iss:'https://securetoken.google.com/hauldirect-16e5a',sub:'uid-a',email:'fixture@example.invalid'}};
-test('separate internal pilot profile; never references legacy or production release',()=>{
+test('dedicated internal profiles and explicit live store profile; no legacy or automatic submission',()=>{
   const eas=JSON.parse(read('eas.json'));
-  assert.deepEqual(Object.keys(eas.build),['hauldirect-pilot','hauldirect-field']);
+  assert.deepEqual(Object.keys(eas.build),['hauldirect-pilot','hauldirect-field','hauldirect-store']);
   assert.equal(eas.build['hauldirect-pilot'].distribution,'internal');
   assert.equal(eas.build['hauldirect-pilot'].android.buildType,'apk');
   assert.equal(eas.build['hauldirect-pilot'].ios.simulator,false);
   assert.equal(eas.submit,undefined);
-  assert.doesNotMatch(JSON.stringify(eas),/veloz|rork|production|projectId|app-bundle/i);
+  assert.doesNotMatch(JSON.stringify(eas),/veloz|rork|production|projectId/i);
+  assert.equal(eas.cli.appVersionSource,'local');
+  assert.deepEqual(eas.build['hauldirect-store'],{distribution:'store',android:{buildType:'app-bundle'},ios:{simulator:false},env:{EXPO_PUBLIC_HAULDIRECT_FIELD:'1',HD_APPROVED_EAS_PROJECT_ID:'d11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b'}});
   assert.deepEqual(eas.build['hauldirect-pilot'].env,{APP_ENV:'preview',EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT:'1',HD_APPROVED_EAS_PROJECT_ID:'d11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b'});
 });
 test('unique HaulDirect identifiers, dedicated EAS project, background location or push declarations',()=>{
@@ -484,4 +486,26 @@ test('field release gate rejects outdated backend before sending any credentials
  assert.equal(m.calls[0].url,fieldOrigin+'/api/config');
  assert.equal(m.calls[0].init.headers.Authorization,undefined);
  assert.ok((await verifyFieldBackend(responses({...live,fieldApiVersion:0}).request)).length);
+});
+
+test('store release uses live field mode on real Android and iOS without weakening existing gates',async()=>{
+ const {pilotBuildIssues}=await import('./verify-hauldirect-pilot-build.mjs');
+ const app=JSON.parse(read('app.json')).expo,eas=JSON.parse(read('eas.json'));
+ assert.equal(app.android.versionCode,15);
+ assert.equal(app.ios.buildNumber,'13');
+ const env={...eas.build['hauldirect-store'].env,EAS_BUILD_PROFILE:'hauldirect-store'};
+ for(const platform of ['android','ios']){
+  const active={...env,EAS_BUILD_PLATFORM:platform};
+  assert.deepEqual(pilotBuildIssues(app,eas,active),[]);
+  for(const bad of [{EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT:'1'},{EXPO_PUBLIC_HAULDIRECT_FIELD:'0'},{HD_APPROVED_EAS_PROJECT_ID:'foreign'},{EXPO_PUBLIC_HAULDIRECT_API_ORIGIN:'https://example.invalid'},{EXPO_PUBLIC_RORK_FUNCTIONS_URL:'legacy'},{EAS_BUILD_PLATFORM:'web'},{EAS_BUILD_PROFILE:'production'}])
+   assert.ok(pilotBuildIssues(app,eas,{...active,...bad}).length);
+  for(const bad of [{distribution:'internal'},{android:{buildType:'apk'}},{ios:{simulator:true}},{env:{...eas.build['hauldirect-store'].env,EXPO_PUBLIC_HAULDIRECT_FIREBASE_PILOT:'1'}}]){
+   const invalid={...eas,build:{...eas.build,'hauldirect-store':{...eas.build['hauldirect-store'],...bad}}};
+   assert.ok(pilotBuildIssues(app,invalid,active).length);
+  }
+  assert.ok(pilotBuildIssues(app,{...eas,submit:{}},active).length);
+  assert.ok(pilotBuildIssues(app,{...eas,cli:{...eas.cli,appVersionSource:'remote'}},active).length);
+ }
+ assert.ok(pilotBuildIssues({...app,android:{...app.android,versionCode:14}},eas,{...env,EAS_BUILD_PLATFORM:'android'}).length);
+ assert.ok(pilotBuildIssues({...app,ios:{...app.ios,buildNumber:'12'}},eas,{...env,EAS_BUILD_PLATFORM:'ios'}).length);
 });
