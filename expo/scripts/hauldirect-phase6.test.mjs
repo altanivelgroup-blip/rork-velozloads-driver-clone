@@ -19,7 +19,7 @@ test('dedicated internal profiles and explicit live store profile; no legacy or 
 });
 test('unique HaulDirect identifiers, dedicated EAS project, background location or push declarations',()=>{
   const app=JSON.parse(read('app.json')).expo;
-  assert.equal(app.slug,'hauldirect-driver');assert.equal(app.name,'HaulDirect Driver');assert.equal(app.ios.bundleIdentifier,'com.altanivelgroup.hauldirect.driver');assert.equal(app.android.package,'com.hauldirect.driver');assert.equal(app.scheme,'hauldirect-driver');
+  assert.equal(app.slug,'hauldirect-driver');assert.equal(app.name,'HaulDirect Driver');assert.equal(app.ios.bundleIdentifier,'com.altanivelgroup.hauldirect.driver');assert.equal(app.android.package,'com.altanivelgroup.hauldirect.driver');assert.equal(app.scheme,'hauldirect-driver');
   assert.equal(app.extra?.eas?.projectId,'d11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b');assert.equal(app.updates?.url,undefined);
   assert.doesNotMatch(JSON.stringify({...app,android:{...app.android,blockedPermissions:undefined}}),/veloz|rork|remote-notification|ACCESS_BACKGROUND_LOCATION|FOREGROUND_SERVICE_LOCATION|expo-task-manager|expo-notifications/i);
   for(const permission of ['RECORD_AUDIO','ACCESS_BACKGROUND_LOCATION','FOREGROUND_SERVICE_LOCATION','POST_NOTIFICATIONS','SYSTEM_ALERT_WINDOW'])assert.ok(app.android.blockedPermissions.includes('android.permission.'+permission));
@@ -509,5 +509,5 @@ test('store release uses live field mode on real Android and iOS without weakeni
  assert.ok(pilotBuildIssues({...app,android:{...app.android,versionCode:14}},eas,{...env,EAS_BUILD_PLATFORM:'android'}).length);
  assert.ok(pilotBuildIssues({...app,ios:{...app.ios,buildNumber:'12'}},eas,{...env,EAS_BUILD_PLATFORM:'ios'}).length);
  assert.ok(pilotBuildIssues({...app,ios:{...app.ios,bundleIdentifier:'com.hauldirect.driver'}},eas,{...env,EAS_BUILD_PLATFORM:'ios'}).length);
- assert.ok(pilotBuildIssues({...app,android:{...app.android,package:'com.altanivelgroup.hauldirect.driver'}},eas,{...env,EAS_BUILD_PLATFORM:'android'}).length);
+ assert.ok(pilotBuildIssues({...app,android:{...app.android,package:'com.hauldirect.driver'}},eas,{...env,EAS_BUILD_PLATFORM:'android'}).length);
 });
