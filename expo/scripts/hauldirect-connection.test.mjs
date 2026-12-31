@@ -185,7 +185,7 @@ test('draft entrypoint excludes legacy route tree and operational providers', ()
 });
 test('cloned iOS identity and EAS project are no longer selected', () => {
   const app = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8')).expo;
-  assert.equal(app.ios.bundleIdentifier, 'com.hauldirect.driver');
+  assert.equal(app.ios.bundleIdentifier, 'com.altanivelgroup.hauldirect.driver');
   assert.equal(app.android.package, 'com.hauldirect.driver');
   assert.equal(app.scheme, 'hauldirect-driver');
   assert.equal(app.extra?.eas?.projectId, 'd11bb0c9-30fd-4d3e-bbc5-62eec2b7a42b');
