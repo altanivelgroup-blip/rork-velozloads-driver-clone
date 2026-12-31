@@ -39,7 +39,7 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#0A0C10"
       },
-      "package": "com.hauldirect.driver",
+      "package": "com.altanivelgroup.hauldirect.driver",
       "permissions": [
         "CAMERA",
         "ACCESS_COARSE_LOCATION",
